@@ -1,11 +1,12 @@
 import { registerSW } from "virtual:pwa-register";
 import { Ledger, type Mode } from "./db/store";
 import { demoEntries, demoPlan } from "./demo/data";
+import { carryOver, isOwn, type CarryResult } from "./demo/own";
 import type { Budget, FixedBill } from "./plan";
 import "./style.css";
 import { today, type App } from "./ui/app";
 import { disposeCharts, renderDashboard } from "./ui/dashboard";
-import { h } from "./ui/dom";
+import { h, toast } from "./ui/dom";
 import { renderHome } from "./ui/home";
 import { lineIcon } from "./ui/icons";
 import { renderImport } from "./ui/import";
@@ -40,9 +41,11 @@ async function openLedger(mode: Mode): Promise<Ledger> {
   const ledger = await Ledger.open(mode);
   // 演示数据每天重新生成，保证“本月”总有内容
   if (mode === "demo" && (await ledger.getMeta("seededOn")) !== seedOf(today())) {
-    await ledger.remove((await ledger.all()).map((e) => e.id));
+    // 有人会在这里记真账，重置时只清示例，自己记的留着
+    const entries = await ledger.all();
+    await ledger.remove(entries.filter((e) => !isOwn(e)).map((e) => e.id));
     await ledger.put(demoEntries(today(), Date.now()));
-    await ledger.setRules([]);
+    if (!entries.some(isOwn)) await ledger.setRules([]);
     const { budget, fixed } = demoPlan(today());
     await ledger.setMeta("budget", budget);
     await ledger.setMeta("fixedBills", fixed);
@@ -90,11 +93,23 @@ async function start(): Promise<void> {
     },
     async switchMode(mode) {
       const next = await openLedger(mode);
+      let carried: CarryResult | null = null;
+      let failed = false;
+      if (mode === "mine" && app.ledger.mode === "demo") {
+        try { carried = await carryOver(app.ledger, next); } catch { failed = true; }
+      }
       app.ledger.close();
       app.ledger = next;
       localStorage.setItem(MODE_KEY, mode);
       await app.reload();
       scrollTo(0, 0);
+      if (failed) toast("演示账本里自己记的账没有带过来，还留在演示账本里", undefined, 8000);
+      else if (carried && (carried.moved || carried.same)) {
+        const { moved, same, undo } = carried;
+        const text = [moved && `已把你自己记的 ${moved} 笔带过来，示例没有带`, same && `有 ${same} 笔这里已经有一样的，没有重复带`].filter(Boolean).join("；");
+        toast(text, moved ? { label: "撤销", run: async () => { await undo(); await app.reload(); } } : undefined, 10000);
+      }
+      return carried?.moved ?? 0;
     },
   };
   addEventListener("hashchange", () => {

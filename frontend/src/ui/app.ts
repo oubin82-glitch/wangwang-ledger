@@ -16,7 +16,8 @@ export interface App {
   fixed: FixedBill[];
   /** 从数据库重新读取并刷新当前页面 */
   reload(): Promise<void>;
-  switchMode(mode: Mode): Promise<void>;
+  /** 切到我的账本时，会把演示账本里自己记的账带过去，返回带了几笔 */
+  switchMode(mode: Mode): Promise<number>;
 }
 
 export const today = () => toLocalDate(new Date());

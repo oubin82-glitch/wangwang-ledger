@@ -12,7 +12,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
   const lastBackup = await app.ledger.getMeta<number>("lastBackupAt");
 
   const mode = h("div", { class: "card" }, h("h2", {}, "账本"),
-    h("p", {}, demo ? "现在是演示模式，里面的账单都是虚构的，与你的真实账单分开存放。" : "现在是我的账本，账单只存在这台设备的浏览器里。"),
+    h("p", {}, demo ? "现在是演示模式，里面的账单都是虚构的，与你的真实账单分开存放。切换时会带上你自己记的账，示例不带。" : "现在是我的账本，账单只存在这台设备的浏览器里。"),
     h("button", { type: "button", class: demo ? "primary" : "", onclick: () => app.switchMode(demo ? "mine" : "demo") },
       demo ? "切换到我的账本" : "切换到演示模式"));
   const csv = h("button", { type: "button", onclick: () =>

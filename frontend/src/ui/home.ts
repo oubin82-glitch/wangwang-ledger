@@ -1,6 +1,7 @@
 import { askModel, askQuery, getAccessCode } from "../api";
 import { needsBackup } from "../db/backup";
 import { DEMO_EXAMPLES, demoFallback, EXAMPLES, QUESTIONS } from "../demo/data";
+import { isOwn } from "../demo/own";
 import { parseText } from "../parser";
 import { looksLikeQuestion, understand } from "../query/parse";
 import { runQuery } from "../query/run";
@@ -15,6 +16,33 @@ import { lineIcon } from "./icons";
 import { entryList } from "./list";
 import { keepSafeNotice } from "./install";
 import { budgetCard, dueList, frequentRow } from "./plan";
+
+/** 在演示账本里记自己的账之前先问一次；选了“只是试试”，这次打开就不再问 */
+let justTrying = false;
+function askWhere(): Promise<"mine" | "demo" | null> {
+  return new Promise((resolve) => {
+    const finish = (result: "mine" | "demo" | null) => { dialog.close(); dialog.remove(); resolve(result); };
+    const dialog = h("dialog", { onclose: () => finish(null) },
+      h("h2", {}, "这笔记到哪里？"),
+      h("p", {}, "现在是演示账本，里面都是虚构的示例。记真实的账，请用“我的账本”，那里只有你自己的账。"),
+      h("div", { class: "actions" },
+        h("button", { type: "button", onclick: () => finish("demo") }, "只是试试"),
+        h("button", { type: "button", class: "primary", onclick: () => finish("mine") }, "记到我的账本")));
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>(".primary")!.focus();
+  });
+}
+
+/** 返回 false 表示用户没选，这笔先不记；carried 是顺便带过来的笔数 */
+async function chooseLedger(app: App): Promise<{ carried: number } | false> {
+  if (app.ledger.mode === "mine" || justTrying) return { carried: 0 };
+  const where = await askWhere();
+  if (!where) return false;
+  if (where === "mine") return { carried: await app.switchMode("mine") };
+  justTrying = true;
+  return { carried: 0 };
+}
 
 interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
 
@@ -31,7 +59,7 @@ async function learnFrom(app: App, shown: Draft[], saved: FormDraft[]): Promise<
 }
 
 async function save(
-  app: App, drafts: FormDraft[], info: SaveInfo, shown: Draft[] = drafts, onUndo?: () => void,
+  app: App, drafts: FormDraft[], info: SaveInfo, shown: Draft[] = drafts, onUndo?: () => void, carried = 0,
 ): Promise<void> {
   const now = Date.now();
   const entries: Entry[] = drafts.map((d, i) => ({
@@ -47,7 +75,8 @@ async function save(
   if (app.ledger.mode === "mine") void navigator.storage?.persist?.();
 
   const first = entries[0];
-  const label = entries.length > 1 ? `已记 ${entries.length} 笔` : `已记 ${first.category} ${money(first.amountCents)} 元`;
+  const label = (entries.length > 1 ? `已记 ${entries.length} 笔` : `已记 ${first.category} ${money(first.amountCents)} 元`) +
+    (carried ? `，之前在演示账本记的 ${carried} 笔也带过来了` : "");
   toast(learned.length ? `${label}。以后${learned.join("，")}` : label, {
     label: "撤销",
     run: async () => {
@@ -162,7 +191,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   }
 
   const restore = (text: string) => {
-    unsent[mode] = text;
+    unsent[app.ledger.mode] = text; // 记的时候可能换了账本
     const current = document.querySelector<HTMLTextAreaElement>("#quick-input");
     if (current) { current.value = text; current.focus(); }
   };
@@ -195,10 +224,12 @@ export async function renderHome(app: App): Promise<HTMLElement> {
         if (!drafts) return; // 取消时保留原文
         edited = JSON.stringify(drafts) !== JSON.stringify(shown);
       }
+      const place = DEMO_EXAMPLES.includes(text) ? { carried: 0 } : await chooseLedger(app);
+      if (!place) return; // 没选就保留原文
       unsent[mode] = "";
       input.value = "";
       startedAt = 0;
-      await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, shown, () => restore(text));
+      await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, shown, () => restore(text), place.carried);
       document.querySelector<HTMLTextAreaElement>("#quick-input")?.focus();
     } catch (error) {
       toast(`没有保存成功：${error instanceof Error ? error.message : "未知错误"}`);
@@ -210,19 +241,24 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   }
 
   async function manual(): Promise<void> {
+    const place = await chooseLedger(app);
+    if (!place) return;
     const begin = Date.now();
     const drafts = await openForm({
       title: "手动记账", drafts: [{ amountCents: null, type: "支出", category: null, date: today(), note: "" }],
     });
-    if (drafts) await save(app, drafts, { source: "手动", parser: "无", startedAt: begin, edited: false });
+    if (drafts) await save(app, drafts, { source: "手动", parser: "无", startedAt: begin, edited: false }, drafts, undefined, place.carried);
   }
 
   const month = totals(inRange(app.entries, presetRange("本月", today(), app.entries)));
   const day = totals(inRange(app.entries, { from: today(), to: today() }));
   const remind = !demo && needsBackup(app.entries, await app.ledger.getMeta<number>("lastBackupAt"), Date.now());
   const recent = app.entries.slice(0, 6);
+  const own = demo ? app.entries.filter(isOwn).length : 0;
 
   return h("section", {},
+    own > 0 && h("p", { class: "notice" }, `你在演示账本里记了 ${own} 笔自己的账，和示例混在一起。`,
+      h("button", { type: "button", class: "link", onclick: () => app.switchMode("mine") }, "搬到我的账本")),
     !demo && keepSafeNotice(app.entries.length > 0),
     remind && h("p", { class: "notice" },
       "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
