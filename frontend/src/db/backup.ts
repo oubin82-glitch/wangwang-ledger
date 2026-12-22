@@ -3,7 +3,9 @@ import { isValidDate } from "../parser/date";
 import { isBudget, isFixedBill, type Budget, type FixedBill } from "../plan";
 import { isCategory, type Entry } from "../types";
 
-export const BACKUP_REMIND_DAYS = 14;
+export const BACKUP_REMIND_DAYS = 7;
+/** 没备份的账多了就不等满 7 天 */
+export const BACKUP_REMIND_COUNT = 20;
 const DAY = 86400000;
 
 /** 预算和固定支出 */
@@ -75,11 +77,13 @@ export function mergeBackup(existing: Entry[], incoming: Entry[]): { toWrite: En
   return { toWrite, skipped: incoming.length - toWrite.length };
 }
 
-/** 有账单，且超过 14 天没备份（从没备份过就从第一笔算起） */
-export function needsBackup(entries: Entry[], lastBackupAt: number | undefined, now: number): boolean {
-  if (!entries.length) return false;
-  const since = lastBackupAt ?? Math.min(...entries.map((e) => e.createdAt));
-  return now - since > BACKUP_REMIND_DAYS * DAY;
+/** 该备份时，返回上次备份后新记或改过的笔数；不用提醒时返回 0 */
+export function needsBackup(entries: Entry[], lastBackupAt: number | undefined, now: number): number {
+  const changed = entries.filter((e) => lastBackupAt === undefined || e.updatedAt > lastBackupAt);
+  if (!changed.length) return 0;
+  // 不能用 Math.min(...数组)：账单很多时参数过多会报错
+  const since = lastBackupAt ?? changed.reduce((min, e) => Math.min(min, e.createdAt), Infinity);
+  return changed.length >= BACKUP_REMIND_COUNT || now - since > BACKUP_REMIND_DAYS * DAY ? changed.length : 0;
 }
 
 function csvCell(value: string): string {

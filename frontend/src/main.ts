@@ -1,4 +1,3 @@
-import { registerSW } from "virtual:pwa-register";
 import { Ledger, type Mode } from "./db/store";
 import { demoEntries, demoPlan } from "./demo/data";
 import { carryOver, isOwn, type CarryResult } from "./demo/own";
@@ -12,6 +11,7 @@ import { lineIcon } from "./ui/icons";
 import { renderImport } from "./ui/import";
 import { renderList } from "./ui/list";
 import { renderSettings } from "./ui/settings";
+import { startUpdates } from "./ui/update";
 
 const PAGES = {
   home: { label: "记账", render: renderHome },
@@ -134,7 +134,7 @@ async function start(): Promise<void> {
   }
 }
 
-registerSW({ immediate: true });
+startUpdates();
 start().catch(() => {
   root.replaceChildren(h("p", { class: "empty" }, "账本打不开。请检查浏览器是否处于无痕模式，或禁用了本地存储。"));
 });

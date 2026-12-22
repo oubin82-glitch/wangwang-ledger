@@ -1,11 +1,13 @@
 import { checkAccess, getAccessCode, setAccessCode } from "../api";
-import { mergeBackup, parseBackup, toBackupJson, toCsv } from "../db/backup";
+import { mergeBackup, parseBackup, toCsv } from "../db/backup";
 import { forget, mergeRules } from "../memory";
 import { usageStats } from "../stats/usage";
 import { today, type App } from "./app";
+import { backUp } from "./backup";
 import { mergeFixed } from "../plan";
 import { download, h, toast } from "./dom";
 import { budgetSettings, fixedSettings } from "./plan";
+import { versionCard } from "./update";
 
 export async function renderSettings(app: App): Promise<HTMLElement> {
   const demo = app.ledger.mode === "demo";
@@ -32,7 +34,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
         toast(`已删除“${rule.keyword}”`, { label: "撤销", run: async () => { await app.ledger.setRules(before); await app.reload(); } });
       } }, "删除")))) : null);
 
-  if (demo) return h("section", {}, h("h1", {}, "设置"), mode, budgetSettings(app), fixedSettings(app), memory, h("div", { class: "card" }, h("h2", {}, "导出"), csv));
+  if (demo) return h("section", {}, h("h1", {}, "设置"), mode, budgetSettings(app), fixedSettings(app), memory, h("div", { class: "card" }, h("h2", {}, "导出"), csv), versionCard());
 
   const code = h("input", { type: "password", autocomplete: "off", placeholder: "backend/.env 里的 ACCESS_CODE", value: getAccessCode() });
   const codeState = h("p", { class: "hint", role: "status" }, getAccessCode() ? "已保存口令" : "未填写，只使用本地规则");
@@ -49,7 +51,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
     }
   };
 
-  const restore = h("input", { type: "file", accept: ".json", id: "backup-file", onchange: async () => {
+  const restore = h("input", { type: "file", accept: ".json,application/json", id: "backup-file", onchange: async () => {
     const file = restore.files?.[0];
     if (!file) return;
     try {
@@ -81,11 +83,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       h("p", {}, "账单没有上传到任何服务器。清除浏览器数据、换手机或换电脑都会丢失，请定期备份。"),
       h("p", { class: "hint" }, lastBackup ? `上次备份：${new Date(lastBackup).toLocaleDateString("zh-CN")}` : "还没有备份过"),
       h("div", { class: "actions" },
-        h("button", { type: "button", class: "primary", onclick: async () => {
-          download(`wangwang-backup-${today()}.json`, toBackupJson(app.entries, app.rules, Date.now(), { budget: app.budget, fixed: app.fixed }), "application/json");
-          await app.ledger.setMeta("lastBackupAt", Date.now());
-          await app.reload();
-        } }, "导出备份"),
+        h("button", { type: "button", class: "primary", onclick: () => backUp(app) }, "导出备份"),
         h("label", { class: "file small", for: "backup-file" }, "恢复备份", restore), csv)),
     memory,
     h("div", { class: "card" }, h("h2", {}, "大模型解析"),
@@ -93,5 +91,6 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       h("div", { class: "actions" }, code, h("button", { type: "button", onclick: saveCode }, "保存")), codeState),
     h("div", { class: "card" }, h("h2", {}, "使用统计"),
       h("div", { class: "tiles" }, facts.map(([name, value]) => h("div", {}, h("span", {}, name), h("strong", {}, value)))),
-      h("p", { class: "hint" }, "只在本机计算，不上传。平均录入从开始输入算到保存，不含导入的账单和超过 10 分钟的记录。")));
+      h("p", { class: "hint" }, "只在本机计算，不上传。平均录入从开始输入算到保存，不含导入的账单和超过 10 分钟的记录。")),
+    versionCard());
 }

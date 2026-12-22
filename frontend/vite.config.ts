@@ -6,6 +6,8 @@ export default defineConfig({
   base: process.env.BASE_PATH ?? "/",
   server: { proxy: { "/api": "http://127.0.0.1:8000" } },
   build: { chunkSizeWarningLimit: 700 },
+  // 在设置页显示版本。发布机器用的是世界时，统一换成北京时间
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" }).slice(0, 16)) },
   plugins: [
     VitePWA({
       registerType: "autoUpdate",

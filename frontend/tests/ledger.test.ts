@@ -100,12 +100,16 @@ describe("备份", () => {
     expect(skipped).toBe(1);
   });
 
-  it("超过 14 天才提醒", () => {
-    const list = [entry({ createdAt: 0 })];
-    expect(needsBackup([], undefined, 99 * DAY)).toBe(false);
-    expect(needsBackup(list, undefined, 14 * DAY)).toBe(false);
-    expect(needsBackup(list, undefined, 15 * DAY)).toBe(true);
-    expect(needsBackup(list, 10 * DAY, 15 * DAY)).toBe(false);
+  it("超过 7 天，或攒了 20 笔没备份，才提醒", () => {
+    const list = [entry({ createdAt: 0, updatedAt: 0 })];
+    expect(needsBackup([], undefined, 99 * DAY)).toBe(0);
+    expect(needsBackup(list, undefined, 7 * DAY)).toBe(0);
+    expect(needsBackup(list, undefined, 8 * DAY)).toBe(1);
+    expect(needsBackup(list, 1 * DAY, 99 * DAY)).toBe(0); // 备份后没有新账
+    expect(needsBackup([...list, entry({ createdAt: 2 * DAY, updatedAt: 2 * DAY })], 1 * DAY, 9 * DAY)).toBe(1);
+    const many = Array.from({ length: 20 }, () => entry({ createdAt: 5, updatedAt: 5 }));
+    expect(needsBackup(many, undefined, 10)).toBe(20);
+    expect(needsBackup(many.slice(1), undefined, 10)).toBe(0);
   });
 
   it("CSV 带 BOM，特殊字符和公式都安全", () => {

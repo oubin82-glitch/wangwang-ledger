@@ -10,6 +10,7 @@ import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
 import { answerCard } from "./answer";
 import { remember, today, type App } from "./app";
+import { backUp } from "./backup";
 import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
 import { lineIcon } from "./icons";
@@ -252,7 +253,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
 
   const month = totals(inRange(app.entries, presetRange("本月", today(), app.entries)));
   const day = totals(inRange(app.entries, { from: today(), to: today() }));
-  const remind = !demo && needsBackup(app.entries, await app.ledger.getMeta<number>("lastBackupAt"), Date.now());
+  const remind = demo ? 0 : needsBackup(app.entries, await app.ledger.getMeta<number>("lastBackupAt"), Date.now());
   const recent = app.entries.slice(0, 6);
   const own = demo ? app.entries.filter(isOwn).length : 0;
 
@@ -260,8 +261,9 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     own > 0 && h("p", { class: "notice" }, `你在演示账本里记了 ${own} 笔自己的账，和示例混在一起。`,
       h("button", { type: "button", class: "link", onclick: () => app.switchMode("mine") }, "搬到我的账本")),
     !demo && keepSafeNotice(app.entries.length > 0),
-    remind && h("p", { class: "notice" },
-      "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
+    remind > 0 && h("p", { class: "notice" },
+      `有 ${remind} 笔账还没备份。账单只在这台设备里，清除浏览器数据就没了。`,
+      h("button", { type: "button", class: "link", onclick: () => backUp(app) }, "现在备份")),
     h("p", { class: "slogan" }, "说一句就记好，日子越过越旺"),
     h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button, mic,
       h("button", { type: "button", onclick: manual }, "手动记账")), micStatus),
