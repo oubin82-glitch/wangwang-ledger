@@ -3,6 +3,7 @@ import { CATEGORIES, type Entry } from "../types";
 import { remember, type App } from "./app";
 import { h, money, select, toast } from "./dom";
 import { openForm } from "./form";
+import { categoryIcon } from "./icons";
 
 async function remove(app: App, entry: Entry): Promise<void> {
   await app.ledger.remove([entry.id]);
@@ -93,8 +94,8 @@ export function entryList(app: App, entries: Entry[]): HTMLElement {
   for (const entry of entries) groups.set(entry.date, [...(groups.get(entry.date) ?? []), entry]);
   return h("div", { class: "entries" }, [...groups].map(([date, items]) => h("div", {}, h("h3", {}, date),
     h("ul", {}, items.map((e) => h("li", {}, h("button", { type: "button", ...pressHandlers(() => void edit(app, e), () => openMenu(app, e)) },
-      h("span", { class: "tag" }, e.category),
-      h("span", { class: "note" }, e.note || e.category, !e.counted && h("small", {}, "不计入收支")),
+      categoryIcon(e.category),
+      h("span", { class: "note" }, e.note || e.category, h("small", {}, e.category, !e.counted && " · 不计入收支")),
       h("span", { class: e.type === "收入" ? "amount income" : "amount" },
         `${e.type === "收入" ? "+" : "−"}${money(e.amountCents)}`))))))));
 }

@@ -6,6 +6,7 @@ import { today, type App } from "./ui/app";
 import { disposeCharts, renderDashboard } from "./ui/dashboard";
 import { h } from "./ui/dom";
 import { renderHome } from "./ui/home";
+import { lineIcon } from "./ui/icons";
 import { renderImport } from "./ui/import";
 import { renderList } from "./ui/list";
 import { renderSettings } from "./ui/settings";
@@ -51,10 +52,11 @@ async function render(app: App): Promise<void> {
   if (id !== renderId) return; // 期间又切换了页面，丢弃旧结果
   if (page !== "stats") disposeCharts();
   const demo = app.ledger.mode === "demo";
+  root.dataset.page = page;
   root.replaceChildren(
-    h("header", {}, h("a", { class: "brand", href: "#home" }, "旺旺记账本"),
+    h("header", {}, h("a", { class: "brand", href: "#home" }, h("span", { class: "seal" }, lineIcon("seal")), "旺旺记账本"),
       h("nav", { "aria-label": "主导航" }, (Object.keys(PAGES) as PageId[]).map((key) =>
-        h("a", { href: `#${key}`, "aria-current": key === page ? "page" : undefined }, PAGES[key].label)))),
+        h("a", { href: `#${key}`, "aria-current": key === page ? "page" : undefined }, lineIcon(key), PAGES[key].label)))),
     h("div", { class: "banner offline", hidden: navigator.onLine }, "当前没有网络，仍可记账和查看账单，大模型暂时不能用。"),
     ...(demo ? [h("div", { class: "banner" }, h("strong", {}, "演示模式"), " 数据均为虚构。",
       h("button", { type: "button", class: "link", onclick: () => app.switchMode("mine") }, "开始记我自己的账"))] : []),

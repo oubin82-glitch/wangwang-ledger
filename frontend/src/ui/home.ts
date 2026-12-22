@@ -155,6 +155,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   return h("section", {},
     remind && h("p", { class: "notice" },
       "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
+    h("p", { class: "slogan" }, "说一句就记好，日子越过越旺"),
     h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button,
       h("button", { type: "button", onclick: manual }, "手动记账"))),
     answer,

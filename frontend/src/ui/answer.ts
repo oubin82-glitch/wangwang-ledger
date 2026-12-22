@@ -2,6 +2,7 @@ import type { Query } from "../query/parse";
 import type { Answer } from "../query/run";
 import type { App } from "./app";
 import { h, money } from "./dom";
+import { categoryIcon } from "./icons";
 import { entryList } from "./list";
 
 const SHOWN = 20;
@@ -26,7 +27,7 @@ function detail(q: Query, a: Answer): HTMLElement | null {
   if (q.metric !== "分类排行") return null;
   const max = a.ranking[0].cents;
   return h("ul", { class: q.type === "收入" ? "bars is-income" : "bars" }, a.ranking.map((r) => h("li", {},
-    h("span", {}, r.category),
+    h("span", { class: "bar-name" }, categoryIcon(r.category), r.category),
     h("span", { class: "bar-track" }, h("i", { style: `width:${(r.cents / max) * 100}%` })),
     h("span", { class: "bar-value" }, money(r.cents), h("small", {}, `${(r.share * 100).toFixed(1)}%`)))));
 }

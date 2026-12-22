@@ -9,10 +9,10 @@ import { money } from "./dom";
 
 use([BarChart, GridComponent, TooltipComponent, AriaComponent, CanvasRenderer]);
 
-const INK = "#5b6b67";
-const GRID = "#e3e9e6";
+const INK = "#76605a";
+const GRID = "#efe3dc";
 /** 支出、收入各用一个固定颜色，切换时不会混淆 */
-export const COLORS: Record<TxType, string> = { 支出: "#0f766e", 收入: "#b45309" };
+export const COLORS: Record<TxType, string> = { 支出: "#c8201f", 收入: "#b7791f" };
 
 /** 趋势是“每天多少钱”，用从 0 开始的柱子；一次只看支出或收入，避免工资把日常支出压扁 */
 export function trendChart(element: HTMLElement, points: TrendPoint[], type: TxType): ECharts {

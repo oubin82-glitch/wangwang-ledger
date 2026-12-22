@@ -5,6 +5,7 @@ import { byCategory, inRange, PRESETS, presetRange, totals, trend, type Preset, 
 import type { TxType } from "../types";
 import { today, type App } from "./app";
 import { h, money, toast } from "./dom";
+import { categoryIcon } from "./icons";
 
 const state: { preset: Preset | "自定义"; custom: Range; type: TxType; unit: "日" | "月" } = {
   preset: "本月", custom: { from: "", to: "" }, type: "支出", unit: "日",
@@ -84,7 +85,7 @@ export async function renderDashboard(app: App): Promise<HTMLElement> {
       ...(categories.length ? [
         h("h2", {}, `${state.type}分类占比`),
         h("ul", { class: `bars ${state.type === "收入" ? "is-income" : ""}` }, categories.map((c) => h("li", {},
-          h("span", { class: "bar-name" }, c.category),
+          h("span", { class: "bar-name" }, categoryIcon(c.category), c.category),
           h("span", { class: "bar-track" }, h("i", { style: `width:${Math.max(1, (c.cents / max) * 100)}%` })),
           h("span", { class: "bar-value" }, money(c.cents), h("small", {}, `${(c.share * 100).toFixed(1)}%`))))),
         h("div", { class: "row" }, h("h2", {}, `${state.type}趋势（元）`),

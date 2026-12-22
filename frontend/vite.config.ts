@@ -16,8 +16,8 @@ export default defineConfig({
         description: "说一句话就能记账，账单只存在你的浏览器里",
         lang: "zh-CN",
         display: "standalone",
-        background_color: "#f5f7f5",
-        theme_color: "#0f766e",
+        background_color: "#fbf6f2",
+        theme_color: "#c8201f",
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "icon-512.png", sizes: "512x512", type: "image/png" },
