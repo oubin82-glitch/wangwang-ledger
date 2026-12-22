@@ -2,6 +2,7 @@ import type { Draft } from "../types";
 import { findAmounts } from "./amount";
 import { detectType, matchCategories } from "./category";
 import { extractDate } from "./date";
+import { settle } from "./settle";
 
 export interface RuleResult {
   drafts: Draft[];
@@ -13,7 +14,7 @@ export interface RuleResult {
 
 /** 出现这些说法时，句子里的数字不一定就是“我花的钱”，规则不逞强 */
 const COMPLEX =
-  /还我|总共|一共|总计|合计|均摊|平摊|平分|人均|每人|一人|各付|退款|退了|退回|退给|报销|借|还款|还钱|还了|押金|打折|优惠|原价|找零|代付|垫付|帮.{0,6}(?:付|买|带)|不是|没买|取消|转账|转给|预算|打算|想买|如果|多少/;
+  /还我|总共|一共|总计|合计|均摊|平摊|平分|人均|每人|一人|各付|退款|退了|退回|退给|报销|借|还款|还钱|还了|押金|打折|优惠|原价|找零|代付|垫付|帮.{0,6}(?:付|买|带)|不是|没买|取消|转账|转给|预算|打算|想[买吃喝去]|如果|多少|一半|打.{1,3}折|找[回了零]\s*\d/;
 /** “八点五元”可能是 8.5 元，也可能是八点钟花了 5 元 */
 const CLOCK_OR_MONEY = /[一二两三四五六七八九十]点[一二两三四五六七八九]\s*[块元]/;
 const MEASURE = "[个杯份斤瓶张盒包件条只支袋本串碗]";
@@ -52,6 +53,11 @@ function splitByAmount(part: string): string[] {
   if (amounts.length <= 1) return [part];
   const pieces: string[] = [];
   let from = 0;
+  // “花了50块买菜和30块打车”：钱在前、事在后，要在每个金额前面切开
+  const lead = part.slice(0, amounts[0].start).replace(/花了?|用了?|付了?|[我了]/g, "").trim();
+  if (!lead && part.slice(amounts.at(-1)!.end).trim()) {
+    return amounts.map((amount, i) => part.slice(amount.start, amounts[i + 1]?.start).replace(/\s*(?:和|跟|还有|，|,)\s*$/, "").trim());
+  }
   for (const amount of amounts) {
     pieces.push(part.slice(from, amount.end).trim());
     from = amount.end;
@@ -67,7 +73,8 @@ function cleanNote(text: string): string {
     .replace(/(?:早上|上午|中午|下午|晚上)?\d{1,2}点(?:半|钟|\d{1,2}分?)?(?!外卖|餐|心|菜)/g, " ") // “11点打车”只留“打车”
     .replace(/[，,。；;、：:/]+/g, " ")
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    .replace(/^的\s*(?=.)/, ""); // “35的洗发水”只留“洗发水”
 }
 
 export function parseByRules(text: string, today: string): RuleResult {
@@ -80,7 +87,7 @@ export function parseByRules(text: string, today: string): RuleResult {
   if (CLOCK_OR_MONEY.test(text)) reasons.add("分不清是几点还是几块几");
   if (UNIT_PRICE.test(text) && QUANTITY.test(text)) reasons.add("提到了单价和数量，可能需要做乘法");
 
-  const { parts, leftover } = mergeClauses(splitClauses(text));
+  const { parts, leftover } = mergeClauses(splitClauses(settle(text)));
   if (leftover) {
     if (parts.length) reasons.add("有一部分内容没找到金额");
     else parts.push(leftover);

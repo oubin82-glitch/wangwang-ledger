@@ -49,6 +49,11 @@ describe("分类记忆", () => {
   });
 });
 
+describe("记住的词要短", () => {
+  it.each([["公司楼下买钵钵鸡", "钵钵鸡"], ["昨天吃了一碗米线", "米线"], ["楼下超市", "楼下超市"], ["给妈妈买衣服", "给妈妈买衣服"]])("%s → %s", (text, want) =>
+    expect(toKeyword(text)).toBe(want));
+});
+
 describe("一句话记账使用记忆", () => {
   it("规则认不出的分类，记住后直接入库，不再调用模型", async () => {
     const fallback = vi.fn().mockRejectedValue(new Error("模型繁忙"));
