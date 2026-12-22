@@ -1,0 +1,130 @@
+import { askModel, getAccessCode } from "../api";
+import { needsBackup } from "../db/backup";
+import { DEMO_EXAMPLES, demoFallback, EXAMPLES } from "../demo/data";
+import { parseText } from "../parser";
+import { inRange, presetRange, totals } from "../stats/summary";
+import type { Draft, Entry, ParserName, Source } from "../types";
+import { today, type App } from "./app";
+import { h, money, toast } from "./dom";
+import { openForm, type FormDraft } from "./form";
+import { entryList } from "./list";
+
+interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
+
+async function save(app: App, drafts: FormDraft[], info: SaveInfo, onUndo?: () => void): Promise<void> {
+  const now = Date.now();
+  const entries: Entry[] = drafts.map((d, i) => ({
+    id: crypto.randomUUID(), amountCents: d.amountCents!, type: d.type, category: d.category!, date: d.date,
+    note: d.note, source: info.source, parser: info.parser, rawText: info.rawText, counted: true,
+    inputMs: now - info.startedAt, edited: info.edited, createdAt: now + i, updatedAt: now,
+  }));
+  await app.ledger.put(entries);
+  await app.reload();
+  // 请浏览器不要在空间不足时清掉账单
+  if (app.ledger.mode === "mine") void navigator.storage?.persist?.();
+
+  const first = entries[0];
+  const label = entries.length > 1 ? `已记 ${entries.length} 笔` : `已记 ${first.category} ${money(first.amountCents)} 元`;
+  toast(label, {
+    label: "撤销",
+    run: async () => {
+      await app.ledger.remove(entries.map((e) => e.id));
+      await app.reload();
+      onUndo?.();
+    },
+  });
+}
+
+/** 切换页面或刷新时保留没提交的文字 */
+let unsent = "";
+
+export async function renderHome(app: App): Promise<HTMLElement> {
+  const demo = app.ledger.mode === "demo";
+  let startedAt = 0;
+  let busy = false;
+
+  const input = h("textarea", {
+    id: "quick-input", rows: 2, maxlength: 200, enterkeyhint: "done", autocomplete: "off",
+    placeholder: "说一句就记账，比如：昨天和同事吃饭 AA 80 元", "aria-label": "一句话记账", value: unsent,
+    oninput: () => { unsent = input.value; if (!startedAt) startedAt = Date.now(); },
+    onkeydown: (event: KeyboardEvent) => {
+      // 中文输入法选词时也会触发回车，要排除
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); }
+    },
+  });
+  const button = h("button", { type: "button", class: "primary big", onclick: () => submit() }, "记一笔");
+
+  const restore = (text: string) => {
+    unsent = text;
+    const current = document.querySelector<HTMLTextAreaElement>("#quick-input");
+    if (current) { current.value = text; current.focus(); }
+  };
+
+  async function submit(): Promise<void> {
+    const text = input.value.trim();
+    if (busy) return;
+    if (!text) { toast("先写点什么，比如“早餐 8 块”"); input.focus(); return; }
+    busy = true;
+    button.disabled = true;
+    button.textContent = "解析中…";
+    const begin = startedAt || Date.now();
+    try {
+      const fallback = demo ? demoFallback : getAccessCode() ? askModel : null;
+      const outcome = await parseText(text, today(), fallback);
+      let drafts: FormDraft[] | null = outcome.drafts;
+      let edited = false;
+
+      if (outcome.confirm.length || !outcome.drafts.length) {
+        const shown: Draft[] = outcome.drafts.length ? outcome.drafts
+          : [{ amountCents: null, type: "支出", category: null, date: today(), note: text.slice(0, 100) }];
+        drafts = await openForm({
+          title: "核对一下", drafts: shown, reasons: outcome.confirm,
+          message: outcome.message ?? (outcome.drafts.length ? undefined : "没看懂这句话里的账，可以手动补全，或点取消"),
+        });
+        if (!drafts) return; // 取消时保留原文
+        edited = JSON.stringify(drafts) !== JSON.stringify(shown);
+      }
+      unsent = "";
+      input.value = "";
+      startedAt = 0;
+      await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, () => restore(text));
+      document.querySelector<HTMLTextAreaElement>("#quick-input")?.focus();
+    } catch (error) {
+      toast(`没有保存成功：${error instanceof Error ? error.message : "未知错误"}`);
+    } finally {
+      busy = false;
+      button.disabled = false;
+      button.textContent = "记一笔";
+    }
+  }
+
+  async function manual(): Promise<void> {
+    const begin = Date.now();
+    const drafts = await openForm({
+      title: "手动记账", drafts: [{ amountCents: null, type: "支出", category: null, date: today(), note: "" }],
+    });
+    if (drafts) await save(app, drafts, { source: "手动", parser: "无", startedAt: begin, edited: false });
+  }
+
+  const month = totals(inRange(app.entries, presetRange("本月", today(), app.entries)));
+  const day = totals(inRange(app.entries, { from: today(), to: today() }));
+  const remind = !demo && needsBackup(app.entries, await app.ledger.getMeta<number>("lastBackupAt"), Date.now());
+  const recent = app.entries.slice(0, 6);
+
+  return h("section", {},
+    remind && h("p", { class: "notice" },
+      "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
+    h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button,
+      h("button", { type: "button", onclick: manual }, "手动记账"))),
+    h("div", { class: "chips", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? [] : EXAMPLES).map((example) =>
+      h("button", { type: "button", onclick: () => { input.value = example; unsent = example; startedAt = Date.now(); input.focus(); } }, example))),
+    h("div", { class: "tiles" },
+      h("div", {}, h("span", {}, "今日支出"), h("strong", {}, money(day.expense))),
+      h("div", {}, h("span", {}, "本月支出"), h("strong", {}, money(month.expense))),
+      h("div", {}, h("span", {}, "本月收入"), h("strong", {}, money(month.income)))),
+    h("h2", {}, "最近记录"),
+    recent.length ? entryList(app, recent) : h("p", { class: "empty" }, "还没有账单。在上面写一句话，就能记下第一笔。"),
+    !demo && h("p", { class: "hint" }, getAccessCode()
+      ? "账单只存在本机。规则看不懂的句子会发送给智谱大模型，请不要填写银行卡号、身份证号等信息。"
+      : "账单只存在本机。目前只用本地规则解析，复杂的句子会请你手动补全。"));
+}

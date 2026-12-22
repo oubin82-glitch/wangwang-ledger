@@ -116,6 +116,12 @@ def test_wrong_or_missing_code(make):
     assert sent == []
 
 
+def test_chinese_code(make):
+    client, _ = make(access_code="旺旺%1")
+    headers = {"X-Access-Code": "%E6%97%BA%E6%97%BA%251"}
+    assert client.post("/api/check", headers=headers).status_code == 200
+
+
 def test_without_configured_code_everything_is_refused(make):
     client, _ = make(access_code="")
     assert client.post("/api/parse", json=BODY, headers={"X-Access-Code": ""}).status_code == 503

@@ -1,0 +1,95 @@
+import { registerSW } from "virtual:pwa-register";
+import { Ledger, type Mode } from "./db/store";
+import { demoEntries } from "./demo/data";
+import "./style.css";
+import { today, type App } from "./ui/app";
+import { disposeCharts, renderDashboard } from "./ui/dashboard";
+import { h } from "./ui/dom";
+import { renderHome } from "./ui/home";
+import { renderImport } from "./ui/import";
+import { renderList } from "./ui/list";
+import { renderSettings } from "./ui/settings";
+
+const PAGES = {
+  home: { label: "记账", render: renderHome },
+  list: { label: "账单", render: renderList },
+  stats: { label: "看板", render: renderDashboard },
+  import: { label: "导入", render: renderImport },
+  settings: { label: "设置", render: renderSettings },
+} as const;
+type PageId = keyof typeof PAGES;
+
+const MODE_KEY = "wangwang-mode";
+const root = document.querySelector<HTMLElement>("#app")!;
+
+function currentPage(): PageId {
+  const id = location.hash.slice(1);
+  return id in PAGES ? (id as PageId) : "home";
+}
+
+function savedMode(): Mode {
+  try { return localStorage.getItem(MODE_KEY) === "mine" ? "mine" : "demo"; } catch { return "demo"; }
+}
+
+async function openLedger(mode: Mode): Promise<Ledger> {
+  const ledger = await Ledger.open(mode);
+  // 演示数据每天重新生成，保证“本月”总有内容
+  if (mode === "demo" && (await ledger.getMeta("seededOn")) !== today()) {
+    await ledger.remove((await ledger.all()).map((e) => e.id));
+    await ledger.put(demoEntries(today(), Date.now()));
+    await ledger.setMeta("seededOn", today());
+  }
+  return ledger;
+}
+
+let renderId = 0;
+async function render(app: App): Promise<void> {
+  const id = ++renderId;
+  const page = currentPage();
+  const content = await PAGES[page].render(app);
+  if (id !== renderId) return; // 期间又切换了页面，丢弃旧结果
+  if (page !== "stats") disposeCharts();
+  const demo = app.ledger.mode === "demo";
+  root.replaceChildren(
+    h("header", {}, h("a", { class: "brand", href: "#home" }, "旺旺记账本"),
+      h("nav", { "aria-label": "主导航" }, (Object.keys(PAGES) as PageId[]).map((key) =>
+        h("a", { href: `#${key}`, "aria-current": key === page ? "page" : undefined }, PAGES[key].label)))),
+    h("div", { class: "banner offline", hidden: navigator.onLine }, "当前没有网络，仍可记账和查看账单，大模型暂时不能用。"),
+    ...(demo ? [h("div", { class: "banner" }, h("strong", {}, "演示模式"), " 数据均为虚构。",
+      h("button", { type: "button", class: "link", onclick: () => app.switchMode("mine") }, "开始记我自己的账"))] : []),
+    h("main", {}, content));
+}
+
+async function start(): Promise<void> {
+  const ledger = await openLedger(savedMode());
+  const app: App = {
+    ledger,
+    entries: await ledger.all(),
+    async reload() {
+      app.entries = await app.ledger.all();
+      await render(app);
+    },
+    async switchMode(mode) {
+      const next = await openLedger(mode);
+      app.ledger.close();
+      app.ledger = next;
+      localStorage.setItem(MODE_KEY, mode);
+      await app.reload();
+      scrollTo(0, 0);
+    },
+  };
+  addEventListener("hashchange", () => { void render(app).then(() => scrollTo(0, 0)); });
+  const showNetwork = () => { document.querySelector<HTMLElement>(".offline")!.hidden = navigator.onLine; };
+  addEventListener("online", showNetwork);
+  addEventListener("offline", showNetwork);
+  await render(app);
+  // 电脑上打开就能直接打字；手机上不自动弹出键盘
+  if (currentPage() === "home" && matchMedia("(pointer: fine)").matches) {
+    document.querySelector<HTMLTextAreaElement>("#quick-input")?.focus();
+  }
+}
+
+registerSW({ immediate: true });
+start().catch(() => {
+  root.replaceChildren(h("p", { class: "empty" }, "账本打不开。请检查浏览器是否处于无痕模式，或禁用了本地存储。"));
+});

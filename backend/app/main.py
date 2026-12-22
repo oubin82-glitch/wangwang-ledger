@@ -1,6 +1,7 @@
 """后端只做一件事：替前端调用大模型。不保存账单，也不记录用户输入。"""
 
 import time
+from urllib.parse import unquote
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -31,7 +32,7 @@ def create_app(
             raise HTTPException(429, "操作太频繁，请稍后再试")
         if not settings.access_code:
             raise HTTPException(503, "后端还没有设置访问口令")
-        if not code_matches(settings.access_code, code):
+        if not code_matches(settings.access_code, unquote(code)):
             raise HTTPException(401, "访问口令不对")
 
     @app.exception_handler(RequestValidationError)

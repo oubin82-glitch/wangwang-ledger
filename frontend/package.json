@@ -1,1 +1,30 @@
-{"name":"wangwang-ledger","private":true,"version":"1.0.0","type":"module","dependencies":{"echarts":"^6.1.0","idb":"^8.0.4","papaparse":"^5.7.2","read-excel-file":"^9.3.31"},"devDependencies":{"@types/node":"^26.6.12","@types/papaparse":"^5.5.3","fake-indexeddb":"^6.2.9","tsx":"^4.23.16","typescript":"^7.1.2","vite":"^8.4.5","vite-plugin-pwa":"^2.0.0","vitest":"^5.1.2"}}
+{
+  "name": "wangwang-ledger",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "eval": "tsx ../eval/run.ts"
+  },
+  "dependencies": {
+    "echarts": "^6.1.0",
+    "idb": "^8.0.4",
+    "papaparse": "^5.7.2",
+    "read-excel-file": "^9.3.31"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
+    "fake-indexeddb": "^6.2.9",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}
