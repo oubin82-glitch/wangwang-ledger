@@ -1,4 +1,4 @@
-"""调用大模型，把一句话变成通过校验的账单列表。
+"""调用大模型，把一句话变成通过校验的账单列表或查询条件。
 
 失败处理顺序：
   返回格式不对 → 把错误告诉模型，重试 1 次
@@ -9,12 +9,15 @@ import asyncio
 import re
 from collections.abc import Callable
 from datetime import date
+from typing import TypeVar
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .config import BACKEND_DIR, Settings
-from .schemas import Item, ModelOutput
+from .schemas import Item, ModelOutput, QueryOutput
+
+Output = TypeVar("Output", bound=BaseModel)
 
 WEEKDAYS = "一二三四五六日"
 TIMEOUT_SECONDS = 25
@@ -32,14 +35,14 @@ class ModelBusy(Exception):
     """限流、超时或服务端故障，值得重试或换模型。"""
 
 
-def load_prompt(version: str) -> str:
-    return (BACKEND_DIR / "prompts" / f"parse_{version}.md").read_text(encoding="utf-8")
+def load_prompt(name: str) -> str:
+    return (BACKEND_DIR / "prompts" / f"{name}.md").read_text(encoding="utf-8")
 
 
-def build_messages(text: str, today: date, timezone: str, version: str) -> list[dict]:
+def build_messages(text: str, today: date, timezone: str, prompt: str) -> list[dict]:
     context = f"今天是 {today.isoformat()}，星期{WEEKDAYS[today.weekday()]}，时区 {timezone}。"
     return [
-        {"role": "system", "content": f"{load_prompt(version)}\n\n{context}"},
+        {"role": "system", "content": f"{load_prompt(prompt)}\n\n{context}"},
         {"role": "user", "content": text},
     ]
 
@@ -71,7 +74,20 @@ class LLMClient:
     async def parse(
         self, text: str, today: date, timezone: str, version: str, allow_fallback: bool = True
     ) -> tuple[list[Item], str]:
-        messages = build_messages(text, today, timezone, version)
+        messages = build_messages(text, today, timezone, f"parse_{version}")
+        output, model = await self._complete(messages, ModelOutput, allow_fallback)
+        return output.items, model
+
+    async def query(self, text: str, today: date, timezone: str) -> tuple[QueryOutput, str]:
+        messages = build_messages(text, today, timezone, "query_v1")
+        output, model = await self._complete(messages, QueryOutput)
+        if not output.understood:
+            raise LLMError("没看懂这个问题，换个说法试试", 422)
+        return output, model
+
+    async def _complete(
+        self, messages: list[dict], schema: type[Output], allow_fallback: bool = True
+    ) -> tuple[Output, str]:
         attempts = [(self.settings.model, 0.0), (self.settings.model, self.retry_wait)]
         if allow_fallback and self.settings.fallback_model:
             attempts.append((self.settings.fallback_model, 0.0))
@@ -79,22 +95,22 @@ class LLMClient:
         for model, wait in attempts:
             await asyncio.sleep(wait)
             try:
-                return await self._parse_with(model, messages), model
+                return await self._ask(model, messages, schema), model
             except ModelBusy:
                 continue
         raise LLMError("大模型现在繁忙", 503)
 
-    async def _parse_with(self, model: str, messages: list[dict]) -> list[Item]:
+    async def _ask(self, model: str, messages: list[dict], schema: type[Output]) -> Output:
         content = await self._chat(model, messages)
         try:
-            return ModelOutput.model_validate_json(extract_json(content)).items
+            return schema.model_validate_json(extract_json(content))
         except ValidationError as error:
             retry = messages + [
                 {"role": "assistant", "content": content},
                 {"role": "user", "content": f"格式不对：{describe_errors(error)}。请只输出修正后的 JSON。"},
             ]
         try:
-            return ModelOutput.model_validate_json(extract_json(await self._chat(model, retry))).items
+            return schema.model_validate_json(extract_json(await self._chat(model, retry)))
         except ValidationError:
             raise LLMError("大模型返回的格式不对") from None
 

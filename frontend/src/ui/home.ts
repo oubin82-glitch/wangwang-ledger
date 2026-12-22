@@ -1,9 +1,12 @@
-import { askModel, getAccessCode } from "../api";
+import { askModel, askQuery, getAccessCode } from "../api";
 import { needsBackup } from "../db/backup";
-import { DEMO_EXAMPLES, demoFallback, EXAMPLES } from "../demo/data";
+import { DEMO_EXAMPLES, demoFallback, EXAMPLES, QUESTIONS } from "../demo/data";
 import { parseText } from "../parser";
+import { looksLikeQuestion, understand } from "../query/parse";
+import { runQuery } from "../query/run";
 import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
+import { answerCard } from "./answer";
 import { remember, today, type App } from "./app";
 import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
@@ -63,14 +66,31 @@ export async function renderHome(app: App): Promise<HTMLElement> {
 
   const input = h("textarea", {
     id: "quick-input", rows: 2, maxlength: 200, enterkeyhint: "done", autocomplete: "off",
-    placeholder: "说一句就记账，比如：昨天和同事吃饭 AA 80 元", "aria-label": "一句话记账", value: unsent[mode],
-    oninput: () => { unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); },
+    placeholder: "记账：昨天和同事吃饭 AA 80 元\n查账：上个月吃饭花了多少", "aria-label": "一句话记账或查账", value: unsent[mode],
+    oninput: () => { unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); label(); },
     onkeydown: (event: KeyboardEvent) => {
       // 中文输入法选词时也会触发回车，要排除
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); }
     },
   });
   const button = h("button", { type: "button", class: "primary big", onclick: () => submit() }, "记一笔");
+  const answer = h("div", {});
+  /** 按钮文字跟着输入变，提交前就知道是记账还是查账 */
+  const label = () => { button.textContent = looksLikeQuestion(input.value) ? "查一下" : "记一笔"; };
+  label();
+
+  async function ask(question: string): Promise<void> {
+    try {
+      const { query, by } = await understand(question, today(), app.entries, !demo && getAccessCode() ? askQuery : null);
+      const close = () => answer.replaceChildren();
+      answer.replaceChildren(answerCard(app, question, query, runQuery(query, app.entries, today()), by, close));
+      unsent[mode] = "";
+      input.value = "";
+      startedAt = 0;
+    } catch (error) {
+      answer.replaceChildren(h("p", { class: "notice", role: "alert" }, error instanceof Error ? error.message : "查询失败"));
+    }
+  }
 
   const restore = (text: string) => {
     unsent[mode] = text;
@@ -87,6 +107,8 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     button.textContent = "解析中…";
     const begin = startedAt || Date.now();
     try {
+      if (looksLikeQuestion(text)) { await ask(text); return; }
+      answer.replaceChildren();
       const fallback = demo ? demoFallback : getAccessCode() ? askModel : null;
       const outcome = await parseText(text, today(), fallback, app.rules);
       let drafts: FormDraft[] | null = outcome.drafts;
@@ -113,7 +135,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     } finally {
       busy = false;
       button.disabled = false;
-      button.textContent = "记一笔";
+      label();
     }
   }
 
@@ -135,8 +157,9 @@ export async function renderHome(app: App): Promise<HTMLElement> {
       "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
     h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button,
       h("button", { type: "button", onclick: manual }, "手动记账"))),
-    h("div", { class: "chips", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? [] : EXAMPLES).map((example) =>
-      h("button", { type: "button", onclick: () => { input.value = example; unsent[mode] = example; startedAt = Date.now(); input.focus(); } }, example))),
+    answer,
+    h("div", { class: "chips", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? QUESTIONS : EXAMPLES).map((example) =>
+      h("button", { type: "button", onclick: () => { input.value = example; unsent[mode] = example; startedAt = Date.now(); label(); input.focus(); } }, example))),
     h("div", { class: "tiles" },
       h("div", {}, h("span", {}, "今日支出"), h("strong", {}, money(day.expense))),
       h("div", {}, h("span", {}, "本月支出"), h("strong", {}, money(month.expense))),

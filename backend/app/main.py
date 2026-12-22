@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import BACKEND_DIR, Settings, load_settings
 from .limits import DailyLimit, RateLimiter, code_matches
 from .llm import LLMClient, LLMError
-from .schemas import ParseRequest, ParseResponse
+from .schemas import ParseRequest, ParseResponse, QueryResponse, TextRequest
 
 
 def create_app(
@@ -67,6 +67,20 @@ def create_app(
         return ParseResponse(
             items=items, model=model, prompt_version=body.prompt_version, elapsed_ms=elapsed
         )
+
+    @app.post("/api/query")
+    async def query(
+        body: TextRequest, request: Request, x_access_code: str = Header(default="", max_length=100)
+    ) -> QueryResponse:
+        """只把问题转成查询条件。后端拿不到账单，金额由前端计算。"""
+        check_access(request, x_access_code)
+        if not settings.api_key:
+            raise HTTPException(503, "后端还没有填写 API Key")
+        try:
+            conditions, model = await llm.query(body.text, body.today, body.timezone)
+        except LLMError as error:
+            raise HTTPException(error.status, str(error)) from None
+        return QueryResponse(query=conditions, model=model)
 
     # 前端构建好之后由后端一起提供，本地只需要启动一个程序
     dist = BACKEND_DIR.parent / "frontend" / "dist"

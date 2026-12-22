@@ -97,6 +97,11 @@ summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .card, .check-box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
 .card h2 { margin-top: 0; }
 .check-box p { margin: 0 0 6px; font-weight: 600; }
+.answer { margin-top: 14px; }
+.answer .row { margin: 0; }
+.answer .headline { display: block; font-size: 1.35rem; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.conditions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.conditions li { font-size: .82rem; padding: 3px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
 .sticky { position: sticky; bottom: 76px; margin-top: 16px; }
 .sticky button { width: 100%; box-shadow: 0 4px 16px #0003; }
 .sticky button:disabled { opacity: 1; background: #8aa5a0; border-color: #8aa5a0; }

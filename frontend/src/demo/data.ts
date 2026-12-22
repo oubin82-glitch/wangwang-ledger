@@ -50,7 +50,8 @@ const PRESETS: Record<string, (today: string) => Draft[]> = {
   "打车去医院花了三十五块五": (today) => [draft(35.5, "交通", today, "打车去医院")],
 };
 
-export const DEMO_EXAMPLES = ["昨天和同事吃饭 AA 80 元", "早餐 8 块，打车 25", ...Object.keys(PRESETS), "昨天打车"];
+export const QUESTIONS = ["上个月吃饭花了多少", "这个月钱都花在哪了"];
+export const DEMO_EXAMPLES = ["昨天和同事吃饭 AA 80 元", "早餐 8 块，打车 25", ...Object.keys(PRESETS), "昨天打车", ...QUESTIONS];
 export const EXAMPLES = ["昨天和同事吃饭 AA 80 元", "早餐 8 块，打车 25", "发工资 8000"];
 
 export const demoFallback: Fallback = async (text, today) => {
