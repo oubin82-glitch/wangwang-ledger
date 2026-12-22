@@ -4,12 +4,14 @@ import { DEMO_EXAMPLES, demoFallback, EXAMPLES, QUESTIONS } from "../demo/data";
 import { parseText } from "../parser";
 import { looksLikeQuestion, understand } from "../query/parse";
 import { runQuery } from "../query/run";
+import { listen, speechClass, USE_KEYBOARD, type Session } from "../speech";
 import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
 import { answerCard } from "./answer";
 import { remember, today, type App } from "./app";
 import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
+import { lineIcon } from "./icons";
 import { entryList } from "./list";
 
 interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
@@ -58,7 +60,13 @@ async function save(
 /** 切换页面时保留没提交的文字；两个账本分开存，真实内容不会带进演示模式 */
 const unsent = { demo: "", mine: "" };
 
+/** 正在进行的语音识别。换页面、换账本或开始打字时要停掉 */
+let listening: Session | null = null;
+window.addEventListener("hashchange", () => { listening?.cancel(); listening = null; });
+
 export async function renderHome(app: App): Promise<HTMLElement> {
+  listening?.cancel();
+  listening = null;
   const mode = app.ledger.mode;
   const demo = mode === "demo";
   let startedAt = 0;
@@ -67,7 +75,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   const input = h("textarea", {
     id: "quick-input", rows: 2, maxlength: 200, enterkeyhint: "done", autocomplete: "off",
     placeholder: "记账：昨天和同事吃饭 AA 80 元\n查账：上个月吃饭花了多少", "aria-label": "一句话记账或查账", value: unsent[mode],
-    oninput: () => { unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); label(); },
+    oninput: () => { cancelMic(); unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); label(); },
     onkeydown: (event: KeyboardEvent) => {
       // 中文输入法选词时也会触发回车，要排除
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); }
@@ -78,6 +86,43 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   /** 按钮文字跟着输入变，提交前就知道是记账还是查账 */
   const label = () => { button.textContent = looksLikeQuestion(input.value) ? "查一下" : "记一笔"; };
   label();
+
+  const micLabel = h("span", { class: "sr-only" }, "语音输入");
+  const mic = h("button", { type: "button", class: "mic", onclick: () => speak() }, lineIcon("mic"), micLabel);
+  const micStatus = h("p", { class: "hint mic-status", role: "status" });
+  const showMic = (on: boolean) => {
+    mic.classList.toggle("on", on);
+    micLabel.textContent = on ? "说完了" : "语音输入";
+    micStatus.textContent = on ? "请说话，说完会自动停。声音由浏览器转成文字，可能会上传给浏览器厂商，本应用不保存录音" : "";
+  };
+  const cancelMic = () => {
+    if (!listening) return;
+    listening.cancel();
+    listening = null;
+    showMic(false);
+  };
+
+  /** 只把话变成文字填进输入框，不自动入库：金额听错了还来得及改 */
+  function speak(): void {
+    if (busy) return;
+    if (listening) { listening.stop(); return; }
+    const Recognizer = speechClass(window);
+    if (!Recognizer) { toast(USE_KEYBOARD, undefined, 6000); input.focus(); return; }
+    const before = input.value.trim();
+    if (!startedAt) startedAt = Date.now();
+    showMic(true);
+    let ended = false;
+    const session = listen(Recognizer, {
+      onText: (text) => { input.value = (before ? `${before}，${text}` : text).slice(0, 200); unsent[mode] = input.value; label(); },
+      onEnd: (problem) => {
+        ended = true;
+        listening = null;
+        showMic(false);
+        if (problem) { if (!input.value) startedAt = 0; toast(problem, undefined, 6000); } else button.focus();
+      },
+    });
+    if (!ended) listening = session;
+  }
 
   async function ask(question: string): Promise<void> {
     try {
@@ -99,8 +144,9 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   };
 
   async function submit(): Promise<void> {
-    const text = input.value.trim();
     if (busy) return;
+    cancelMic();
+    const text = input.value.trim();
     if (!text) { toast("先写点什么，比如“早餐 8 块”"); input.focus(); return; }
     busy = true;
     button.disabled = true;
@@ -156,11 +202,11 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     remind && h("p", { class: "notice" },
       "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
     h("p", { class: "slogan" }, "说一句就记好，日子越过越旺"),
-    h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button,
-      h("button", { type: "button", onclick: manual }, "手动记账"))),
+    h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button, mic,
+      h("button", { type: "button", onclick: manual }, "手动记账")), micStatus),
     answer,
     h("div", { class: "chips", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? QUESTIONS : EXAMPLES).map((example) =>
-      h("button", { type: "button", onclick: () => { input.value = example; unsent[mode] = example; startedAt = Date.now(); label(); input.focus(); } }, example))),
+      h("button", { type: "button", onclick: () => { cancelMic(); input.value = example; unsent[mode] = example; startedAt = Date.now(); label(); input.focus(); } }, example))),
     h("div", { class: "tiles" },
       h("div", {}, h("span", {}, "今日支出"), h("strong", {}, money(day.expense))),
       h("div", {}, h("span", {}, "本月支出"), h("strong", {}, money(month.expense))),

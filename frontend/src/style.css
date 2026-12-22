@@ -73,6 +73,14 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(
 .quick:focus-within { border-color: var(--gold-light); }
 .quick-actions { display: flex; gap: 10px; margin-top: 8px; }
 .quick-actions .big { flex: 1; }
+.mic { flex: none; width: 52px; padding: 0; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mic svg { width: 24px; height: 24px; }
+.mic.on { color: #fff; background: var(--accent); animation: pulse 1.4s infinite; }
+.mic-status { margin: 8px 6px 0; }
+.mic-status:empty { display: none; }
+@keyframes pulse { from { box-shadow: 0 0 0 0 #c8201f66; } to { box-shadow: 0 0 0 12px #c8201f00; } }
+@media (prefers-reduced-motion: reduce) { .mic.on { animation: none; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chips button { min-height: 36px; padding: 4px 14px; border-radius: 999px; font-size: .88rem; color: var(--muted); }
 
