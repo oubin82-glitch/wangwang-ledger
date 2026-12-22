@@ -17,7 +17,8 @@ import type { Draft } from "../frontend/src/types";
 const TODAY = "2026-12-22"; // 固定“今天”，标准答案才不会变
 const API = "http://127.0.0.1:8000/api/parse";
 const INTERVAL_MS = 4000; // 每分钟约 15 次，低于后端每分钟 20 次的上限
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BUSY_WAITS_S = [20, 60, 120, 300, 600, 600]; // 免费模型高峰期常繁忙，越等越久，最多约半小时
+const HERE =path.dirname(fileURLToPath(import.meta.url));
 const CACHE_FILE = path.join(HERE, "results", "cache.json");
 
 type Expected = [amount: number | null, type: string, category: string, date: string];
@@ -51,15 +52,21 @@ async function runModel(c: Case, version: "v1" | "v2"): Promise<Answer> {
   const key = `${version}:${promptHash(version)}:${c.text}`; // Prompt 改了，旧结果自动失效
   if (!cache[key]) {
     await wait(INTERVAL_MS);
-    const start = performance.now();
-    const response = await fetch(API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Access-Code": encodeURIComponent(process.env.ACCESS_CODE ?? "") },
-      // 关掉备用模型，避免两个模型的结果混在一起
-      body: JSON.stringify({ text: c.text, today: TODAY, timezone: "Asia/Shanghai", prompt_version: version, allow_fallback: false }),
-    });
-    const ms = performance.now() - start;
-    const data: any = await response.json();
+    let response: Response, data: any, ms: number;
+    for (let busy = 0; ; busy += 1) {
+      const start = performance.now();
+      response = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Access-Code": encodeURIComponent(process.env.ACCESS_CODE ?? "") },
+        // 关掉备用模型，避免两个模型的结果混在一起
+        body: JSON.stringify({ text: c.text, today: TODAY, timezone: "Asia/Shanghai", prompt_version: version, allow_fallback: false }),
+      });
+      data = await response.json();
+      ms = performance.now() - start; // 只算最后这一次，不含繁忙时的等待
+      if (response.status !== 503 || busy === BUSY_WAITS_S.length) break;
+      console.log(`\n${data.detail}（用时 ${Math.round(ms / 1000)} 秒），${BUSY_WAITS_S[busy]} 秒后重试`);
+      await wait(BUSY_WAITS_S[busy] * 1000);
+    }
     if (response.status === 502) return { items: [], ms, calledModel: true, error: data.detail }; // 格式两次都不对，算答错
     if (!response.ok) throw new Error(`${data.detail}。已完成的结果已保存，稍后重新运行即可继续`);
     cache[key] = { items: data.items.map((i: any) => [i.amount, i.type, i.category, i.date]), ms, model: data.model };
