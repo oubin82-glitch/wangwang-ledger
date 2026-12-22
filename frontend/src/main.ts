@@ -78,7 +78,11 @@ async function start(): Promise<void> {
       scrollTo(0, 0);
     },
   };
-  addEventListener("hashchange", () => { void render(app).then(() => scrollTo(0, 0)); });
+  addEventListener("hashchange", () => {
+    // 手机上按返回键时，弹窗要跟着关掉，不能留在新页面上
+    document.querySelectorAll("dialog").forEach((dialog) => dialog.close());
+    void render(app).then(() => scrollTo(0, 0));
+  });
   const showNetwork = () => { document.querySelector<HTMLElement>(".offline")!.hidden = navigator.onLine; };
   addEventListener("online", showNetwork);
   addEventListener("offline", showNetwork);

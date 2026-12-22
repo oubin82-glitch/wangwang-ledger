@@ -72,6 +72,11 @@ describe("规则解析", () => {
     expect(parseByRules("收到红包 200", TODAY).drafts[0]).toMatchObject({ type: "收入", category: "人情" });
   });
 
+  it("红包要分清是收还是发", () => {
+    expect(parseByRules("舅舅给我发了红包 100", TODAY).drafts[0].type).toBe("收入");
+    expect(parseByRules("给侄子发红包 100", TODAY)).toMatchObject({ confident: true, drafts: [{ type: "支出" }] });
+  });
+
   it.each([
     "4个人吃火锅一共320 AA", "红包 200", "打车去医院 30", "买东西 50", "衣服退款 99", "早餐8块，打车25，一共33", "吃饭",
   ])("没把握时不逞强：%s", (text) => expect(parseByRules(text, TODAY).confident).toBe(false));

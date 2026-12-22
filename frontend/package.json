@@ -9,7 +9,7 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "eval": "tsx ../eval/run.ts"
+    "eval": "tsx ../eval/run.mts"
   },
   "dependencies": {
     "echarts": "^6.1.0",

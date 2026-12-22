@@ -35,18 +35,19 @@ async function save(app: App, drafts: FormDraft[], info: SaveInfo, onUndo?: () =
   });
 }
 
-/** 切换页面或刷新时保留没提交的文字 */
-let unsent = "";
+/** 切换页面时保留没提交的文字；两个账本分开存，真实内容不会带进演示模式 */
+const unsent = { demo: "", mine: "" };
 
 export async function renderHome(app: App): Promise<HTMLElement> {
-  const demo = app.ledger.mode === "demo";
+  const mode = app.ledger.mode;
+  const demo = mode === "demo";
   let startedAt = 0;
   let busy = false;
 
   const input = h("textarea", {
     id: "quick-input", rows: 2, maxlength: 200, enterkeyhint: "done", autocomplete: "off",
-    placeholder: "说一句就记账，比如：昨天和同事吃饭 AA 80 元", "aria-label": "一句话记账", value: unsent,
-    oninput: () => { unsent = input.value; if (!startedAt) startedAt = Date.now(); },
+    placeholder: "说一句就记账，比如：昨天和同事吃饭 AA 80 元", "aria-label": "一句话记账", value: unsent[mode],
+    oninput: () => { unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); },
     onkeydown: (event: KeyboardEvent) => {
       // 中文输入法选词时也会触发回车，要排除
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); }
@@ -55,7 +56,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   const button = h("button", { type: "button", class: "primary big", onclick: () => submit() }, "记一笔");
 
   const restore = (text: string) => {
-    unsent = text;
+    unsent[mode] = text;
     const current = document.querySelector<HTMLTextAreaElement>("#quick-input");
     if (current) { current.value = text; current.focus(); }
   };
@@ -84,7 +85,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
         if (!drafts) return; // 取消时保留原文
         edited = JSON.stringify(drafts) !== JSON.stringify(shown);
       }
-      unsent = "";
+      unsent[mode] = "";
       input.value = "";
       startedAt = 0;
       await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, () => restore(text));
@@ -117,7 +118,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button,
       h("button", { type: "button", onclick: manual }, "手动记账"))),
     h("div", { class: "chips", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? [] : EXAMPLES).map((example) =>
-      h("button", { type: "button", onclick: () => { input.value = example; unsent = example; startedAt = Date.now(); input.focus(); } }, example))),
+      h("button", { type: "button", onclick: () => { input.value = example; unsent[mode] = example; startedAt = Date.now(); input.focus(); } }, example))),
     h("div", { class: "tiles" },
       h("div", {}, h("span", {}, "今日支出"), h("strong", {}, money(day.expense))),
       h("div", {}, h("span", {}, "本月支出"), h("strong", {}, money(month.expense))),

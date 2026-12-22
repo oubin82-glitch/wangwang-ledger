@@ -58,7 +58,12 @@ function draftFields(draft: FormDraft, showCounted: boolean) {
 /** 打开编辑卡片。确认解析结果、手动记账、修改账单都用它；取消时返回 null。 */
 export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
   return new Promise((resolve) => {
-    let result: FormDraft[] | null = null;
+    // 不等浏览器的 close 事件：页面不活跃时它会延迟，旧弹窗会多留一会儿
+    const finish = (result: FormDraft[] | null) => {
+      dialog.close();
+      dialog.remove();
+      resolve(result);
+    };
     let forms = options.drafts.map((draft) => draftFields(draft, Boolean(options.onDelete)));
     const list = h("div", { class: "drafts" });
 
@@ -72,19 +77,18 @@ export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
       type: "button", class: "danger",
       onclick: (event: Event) => {
         const button = event.currentTarget as HTMLButtonElement;
-        if (button.dataset.armed) { dialog.close(); options.onDelete!(); }
+        if (button.dataset.armed) { finish(null); options.onDelete!(); }
         else { button.dataset.armed = "1"; button.textContent = "再点一次删除"; }
       },
     }, "删除");
 
-    const dialog = h("dialog", { onclose: () => { dialog.remove(); resolve(result); } },
+    const dialog = h("dialog", { onclose: () => finish(null) }, // 按 Esc 或切换页面时走这里
       h("form", {
         onsubmit: (event: Event) => {
           event.preventDefault();
           const values = forms.map((form) => form.read());
           if (values.some((v) => v === null)) return;
-          result = values as FormDraft[];
-          dialog.close();
+          finish(values as FormDraft[]);
         },
       },
       h("h2", {}, options.title),
@@ -92,7 +96,7 @@ export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
       options.reasons?.length ? h("p", { class: "reasons" }, `需要确认：${options.reasons.join("；")}`) : null,
       list,
       h("div", { class: "actions" }, remove,
-        h("button", { type: "button", onclick: () => dialog.close() }, "取消"),
+        h("button", { type: "button", onclick: () => finish(null) }, "取消"),
         h("button", { type: "submit", class: "primary" }, "保存"))));
 
     document.body.append(dialog);
