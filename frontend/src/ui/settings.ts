@@ -3,7 +3,9 @@ import { mergeBackup, parseBackup, toBackupJson, toCsv } from "../db/backup";
 import { forget, mergeRules } from "../memory";
 import { usageStats } from "../stats/usage";
 import { today, type App } from "./app";
+import { mergeFixed } from "../plan";
 import { download, h, toast } from "./dom";
+import { budgetSettings, fixedSettings } from "./plan";
 
 export async function renderSettings(app: App): Promise<HTMLElement> {
   const demo = app.ledger.mode === "demo";
@@ -30,7 +32,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
         toast(`已删除“${rule.keyword}”`, { label: "撤销", run: async () => { await app.ledger.setRules(before); await app.reload(); } });
       } }, "删除")))) : null);
 
-  if (demo) return h("section", {}, h("h1", {}, "设置"), mode, memory, h("div", { class: "card" }, h("h2", {}, "导出"), csv));
+  if (demo) return h("section", {}, h("h1", {}, "设置"), mode, budgetSettings(app), fixedSettings(app), memory, h("div", { class: "card" }, h("h2", {}, "导出"), csv));
 
   const code = h("input", { type: "password", autocomplete: "off", placeholder: "backend/.env 里的 ACCESS_CODE", value: getAccessCode() });
   const codeState = h("p", { class: "hint", role: "status" }, getAccessCode() ? "已保存口令" : "未填写，只使用本地规则");
@@ -55,6 +57,8 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       const { toWrite, skipped } = mergeBackup(app.entries, backup.entries);
       await app.ledger.put(toWrite);
       await app.ledger.setRules(mergeRules(app.rules, backup.rules));
+      await app.ledger.setMeta("fixedBills", mergeFixed(app.fixed, backup.fixed));
+      if (!app.budget) await app.ledger.setMeta("budget", backup.budget); // 现在已经设了预算就不覆盖
       await app.reload();
       toast(`已恢复 ${toWrite.length} 笔，跳过已有的 ${skipped} 笔`);
     } catch (error) {
@@ -72,13 +76,13 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
     ["解析后被修改", usage.editedRate === null ? "暂无" : `${(usage.editedRate * 100).toFixed(1)}%`],
   ];
 
-  return h("section", {}, h("h1", {}, "设置"), mode,
+  return h("section", {}, h("h1", {}, "设置"), mode, budgetSettings(app), fixedSettings(app),
     h("div", { class: "card" }, h("h2", {}, "备份"),
       h("p", {}, "账单没有上传到任何服务器。清除浏览器数据、换手机或换电脑都会丢失，请定期备份。"),
       h("p", { class: "hint" }, lastBackup ? `上次备份：${new Date(lastBackup).toLocaleDateString("zh-CN")}` : "还没有备份过"),
       h("div", { class: "actions" },
         h("button", { type: "button", class: "primary", onclick: async () => {
-          download(`wangwang-backup-${today()}.json`, toBackupJson(app.entries, app.rules, Date.now()), "application/json");
+          download(`wangwang-backup-${today()}.json`, toBackupJson(app.entries, app.rules, Date.now(), { budget: app.budget, fixed: app.fixed }), "application/json");
           await app.ledger.setMeta("lastBackupAt", Date.now());
           await app.reload();
         } }, "导出备份"),

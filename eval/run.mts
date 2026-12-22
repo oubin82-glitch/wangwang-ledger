@@ -5,6 +5,7 @@
  *   npm run eval -- --set dev       用调试集（调 Prompt 时用）
  *
  * 中断后重新运行会接着做：已有的模型结果保存在 results/cache.json。
+ * 模型繁忙时先跳过这一句做下一句，最后再补。繁忙的重试也占用后端的每日次数。
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -17,14 +18,15 @@ import type { Draft } from "../frontend/src/types";
 const TODAY = "2026-12-22"; // 固定“今天”，标准答案才不会变
 const API = "http://127.0.0.1:8000/api/parse";
 const INTERVAL_MS = 4000; // 每分钟约 15 次，低于后端每分钟 20 次的上限
-const BUSY_WAITS_S = [20, 60, 120, 300, 600, 600]; // 免费模型高峰期常繁忙，越等越久，最多约半小时
-const HERE =path.dirname(fileURLToPath(import.meta.url));
+const BUSY_WAITS_S = [10, 20, 60, 120, 300, 600]; // 连续繁忙就越等越久
+const MAX_BUSY = 14; // 连续繁忙这么多次就停下，约等 1 个半小时
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_FILE = path.join(HERE, "results", "cache.json");
 
 type Expected = [amount: number | null, type: string, category: string, date: string];
 interface Case { text: string; tags: string[]; items: Expected[] }
 interface Answer { items: Expected[]; ms: number; calledModel: boolean; error?: string }
-interface Cached { items: Expected[]; ms: number; model: string }
+interface Cached { items: Expected[]; ms: number; model: string; error?: string }
 
 const args = process.argv.slice(2);
 const setName = args.includes("dev") ? "dev" : "test";
@@ -48,31 +50,50 @@ const promptHash = (version: string) => createHash("sha256")
   .update(fs.readFileSync(path.join(HERE, "..", "backend", "prompts", `parse_${version}.md`))).digest("hex").slice(0, 8);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runModel(c: Case, version: "v1" | "v2"): Promise<Answer> {
-  const key = `${version}:${promptHash(version)}:${c.text}`; // Prompt 改了，旧结果自动失效
-  if (!cache[key]) {
-    await wait(INTERVAL_MS);
-    let response: Response, data: any, ms: number;
-    for (let busy = 0; ; busy += 1) {
-      const start = performance.now();
-      response = await fetch(API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Access-Code": encodeURIComponent(process.env.ACCESS_CODE ?? "") },
-        // 关掉备用模型，避免两个模型的结果混在一起
-        body: JSON.stringify({ text: c.text, today: TODAY, timezone: "Asia/Shanghai", prompt_version: version, allow_fallback: false }),
-      });
-      data = await response.json();
-      ms = performance.now() - start; // 只算最后这一次，不含繁忙时的等待
-      if (response.status !== 503 || busy === BUSY_WAITS_S.length) break;
-      console.log(`\n${data.detail}（用时 ${Math.round(ms / 1000)} 秒），${BUSY_WAITS_S[busy]} 秒后重试`);
-      await wait(BUSY_WAITS_S[busy] * 1000);
+const keyOf = (c: Case, version: "v1" | "v2") => `${version}:${promptHash(version)}:${c.text}`; // Prompt 改了，旧结果自动失效
+
+/** 问一次模型并存下结果；模型繁忙时返回 false */
+async function askOnce(c: Case, version: "v1" | "v2"): Promise<boolean> {
+  await wait(INTERVAL_MS);
+  const start = performance.now();
+  const response = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Access-Code": encodeURIComponent(process.env.ACCESS_CODE ?? "") },
+    // 关掉备用模型，避免两个模型的结果混在一起
+    body: JSON.stringify({ text: c.text, today: TODAY, timezone: "Asia/Shanghai", prompt_version: version, allow_fallback: false }),
+  }).catch(() => { throw new Error("连不上后端，请先启动后端"); });
+  const data: any = await response.json();
+  const ms = performance.now() - start; // 只算成功的这一次，不含繁忙时的等待
+  if (response.status === 503 && data.detail?.includes("繁忙")) return false;
+  // 格式两次都不对，算答错，也存下来：重新运行时不给它多一次机会
+  if (response.status === 502 && data.detail?.includes("格式")) cache[keyOf(c, version)] = { items: [], ms, model: "", error: data.detail };
+  else if (!response.ok) throw new Error(data.detail);
+  else cache[keyOf(c, version)] = { items: data.items.map((i: any) => [i.amount, i.type, i.category, i.date]), ms, model: data.model };
+  fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 1));
+  return true;
+}
+
+async function runModel(version: "v1" | "v2"): Promise<Answer[]> {
+  const todo = cases.filter((c) => !cache[keyOf(c, version)]);
+  let busy = 0;
+  while (todo.length) {
+    const c = todo.shift()!;
+    if (await askOnce(c, version)) busy = 0;
+    else {
+      todo.push(c); // 排到最后再试
+      busy += 1;
+      if (busy === MAX_BUSY) throw new Error("模型一直繁忙");
+      const seconds = BUSY_WAITS_S[Math.min(busy, BUSY_WAITS_S.length) - 1];
+      console.log(`\n大模型繁忙，先跳过这句，${seconds} 秒后继续`);
+      await wait(seconds * 1000);
     }
-    if (response.status === 502) return { items: [], ms, calledModel: true, error: data.detail }; // 格式两次都不对，算答错
-    if (!response.ok) throw new Error(`${data.detail}。已完成的结果已保存，稍后重新运行即可继续`);
-    cache[key] = { items: data.items.map((i: any) => [i.amount, i.type, i.category, i.date]), ms, model: data.model };
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 1));
+    process.stdout.write(`\rPrompt ${version}：${cases.length - todo.length}/${cases.length}`);
   }
-  return { items: cache[key].items, ms: cache[key].ms, calledModel: true };
+  console.log();
+  return cases.map((c) => {
+    const { items, ms, error } = cache[keyOf(c, version)];
+    return { items, ms, error, calledModel: true };
+  });
 }
 
 interface Score {
@@ -120,12 +141,10 @@ const scores: Score[] = [score("纯规则", rules)];
 let modelName = "";
 if (useModel) {
   for (const version of ["v1", "v2"] as const) {
-    const answers: Answer[] = [];
-    for (const c of cases) {
-      answers.push(await runModel(c, version));
-      process.stdout.write(`\rPrompt ${version}：${answers.length}/${cases.length}`);
-    }
-    console.log();
+    const answers = await runModel(version).catch((error: Error) => {
+      console.error(`\n没有跑完：${error.message}。已完成的都保存了，稍后重新运行会接着做`);
+      process.exit(1);
+    });
     scores.push(score(`纯大模型（Prompt ${version}）`, answers));
     if (version === "v2") {
       // 混合方案复用同一批模型结果：规则有把握用规则，否则用模型，耗时相加
@@ -133,7 +152,7 @@ if (useModel) {
         r.confident ? r : { ...answers[i], ms: r.ms + answers[i].ms })));
     }
   }
-  modelName = [...new Set(Object.values(cache).map((c) => c.model))].join("、");
+  modelName = [...new Set(Object.values(cache).map((c) => c.model).filter(Boolean))].join("、");
 }
 
 const confident = rules.map((r, i) => ({ r, c: cases[i] })).filter(({ r }) => r.confident);

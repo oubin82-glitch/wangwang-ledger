@@ -1,5 +1,6 @@
 import type { Ledger, Mode } from "../db/store";
 import { toLocalDate } from "../parser/date";
+import type { Budget, FixedBill } from "../plan";
 import { learn, type CategoryRule } from "../memory";
 import type { Category, Entry, TxType } from "../types";
 
@@ -9,6 +10,10 @@ export interface App {
   entries: Entry[];
   /** 分类记忆 */
   rules: CategoryRule[];
+  /** 每月预算，没设置时为空 */
+  budget: Budget | null;
+  /** 固定支出 */
+  fixed: FixedBill[];
   /** 从数据库重新读取并刷新当前页面 */
   reload(): Promise<void>;
   switchMode(mode: Mode): Promise<void>;

@@ -1,6 +1,8 @@
 /** 演示模式用的数据，全部虚构。 */
 import { addDays } from "../parser/date";
 import type { Fallback } from "../parser";
+import type { Plan } from "../db/backup";
+import { handledBefore } from "../plan";
 import type { Category, Draft, Entry, TxType } from "../types";
 
 type Sample = [every: number, offset: number, yuan: number, category: Category, note: string, type?: TxType];
@@ -39,6 +41,19 @@ export function demoEntries(today: string, now: number): Entry[] {
     }
   });
   return entries;
+}
+
+/** 演示用的预算和固定支出：会员今天到期，房租已经记过 */
+export function demoPlan(today: string): Plan {
+  const day = Number(today.slice(8));
+  const rentDate = addDays(today, -12); // 和上面房租的日期一致
+  return {
+    budget: { total: 450000, categories: { 餐饮: 150000, 购物: 30000 } },
+    fixed: [
+      { id: "demo-vip", note: "视频会员", category: "娱乐", amountCents: 2500, day, handled: handledBefore(day, today) },
+      { id: "demo-rent", note: "房租", category: "居住", amountCents: 150000, day: Number(rentDate.slice(8)), handled: today.slice(0, 7) },
+    ],
+  };
 }
 
 const draft = (yuan: number | null, category: Category, date: string, note: string, type: TxType = "支出"): Draft =>

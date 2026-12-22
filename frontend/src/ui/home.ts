@@ -13,6 +13,7 @@ import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
 import { lineIcon } from "./icons";
 import { entryList } from "./list";
+import { budgetCard, dueList, frequentRow } from "./plan";
 
 interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
 
@@ -221,12 +222,15 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button, mic,
       h("button", { type: "button", onclick: manual }, "手动记账")), micStatus),
     answer,
-    h("div", { class: "chips", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? QUESTIONS : EXAMPLES).map((example) =>
+    dueList(app),
+    frequentRow(app),
+    h("div", { class: "chips examples", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? QUESTIONS : EXAMPLES).map((example) =>
       h("button", { type: "button", onclick: () => { cancelMic(); input.value = example; unsent[mode] = example; startedAt = Date.now(); label(); input.focus(); } }, example))),
     h("div", { class: "tiles" },
       h("div", {}, h("span", {}, "今日支出"), h("strong", {}, money(day.expense))),
       h("div", {}, h("span", {}, "本月支出"), h("strong", {}, money(month.expense))),
       h("div", {}, h("span", {}, "本月收入"), h("strong", {}, money(month.income)))),
+    budgetCard(app),
     h("h2", {}, "最近记录"),
     recent.length ? entryList(app, recent) : h("p", { class: "empty" }, "还没有账单。在上面写一句话，就能记下第一笔。"),
     !demo && h("p", { class: "hint" }, getAccessCode()

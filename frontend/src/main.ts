@@ -1,6 +1,7 @@
 import { registerSW } from "virtual:pwa-register";
 import { Ledger, type Mode } from "./db/store";
-import { demoEntries } from "./demo/data";
+import { demoEntries, demoPlan } from "./demo/data";
+import type { Budget, FixedBill } from "./plan";
 import "./style.css";
 import { today, type App } from "./ui/app";
 import { disposeCharts, renderDashboard } from "./ui/dashboard";
@@ -32,16 +33,31 @@ function savedMode(): Mode {
   try { return localStorage.getItem(MODE_KEY) === "mine" ? "mine" : "demo"; } catch { return "demo"; }
 }
 
+/** 演示数据的内容变了就把末尾的数字加 1，老访客也能看到新内容 */
+const seedOf = (date: string) => `${date}#2`;
+
 async function openLedger(mode: Mode): Promise<Ledger> {
   const ledger = await Ledger.open(mode);
   // 演示数据每天重新生成，保证“本月”总有内容
-  if (mode === "demo" && (await ledger.getMeta("seededOn")) !== today()) {
+  if (mode === "demo" && (await ledger.getMeta("seededOn")) !== seedOf(today())) {
     await ledger.remove((await ledger.all()).map((e) => e.id));
     await ledger.put(demoEntries(today(), Date.now()));
     await ledger.setRules([]);
-    await ledger.setMeta("seededOn", today());
+    const { budget, fixed } = demoPlan(today());
+    await ledger.setMeta("budget", budget);
+    await ledger.setMeta("fixedBills", fixed);
+    await ledger.setMeta("seededOn", seedOf(today()));
   }
   return ledger;
+}
+
+async function loadData(ledger: Ledger): Promise<Pick<App, "entries" | "rules" | "budget" | "fixed">> {
+  return {
+    entries: await ledger.all(),
+    rules: await ledger.getRules(),
+    budget: (await ledger.getMeta<Budget | null>("budget")) ?? null,
+    fixed: (await ledger.getMeta<FixedBill[]>("fixedBills")) ?? [],
+  };
 }
 
 let renderId = 0;
@@ -67,11 +83,9 @@ async function start(): Promise<void> {
   const ledger = await openLedger(savedMode());
   const app: App = {
     ledger,
-    entries: await ledger.all(),
-    rules: await ledger.getRules(),
+    ...(await loadData(ledger)),
     async reload() {
-      app.entries = await app.ledger.all();
-      app.rules = await app.ledger.getRules();
+      Object.assign(app, await loadData(app.ledger));
       await render(app);
     },
     async switchMode(mode) {
