@@ -102,6 +102,13 @@ async function start(): Promise<void> {
     document.querySelectorAll("dialog").forEach((dialog) => dialog.close());
     void render(app).then(() => scrollTo(0, 0));
   });
+  // 手机上常常是第二天切回来，页面还停在昨天：日期变了就刷新
+  let shownOn = today();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || shownOn === today() || document.querySelector("dialog[open]")) return;
+    shownOn = today();
+    void app.reload();
+  });
   const showNetwork = () => { document.querySelector<HTMLElement>(".offline")!.hidden = navigator.onLine; };
   addEventListener("online", showNetwork);
   addEventListener("offline", showNetwork);

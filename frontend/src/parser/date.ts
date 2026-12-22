@@ -61,7 +61,7 @@ const RULES: Rule[] = [
     const [y, mo] = today.split("-").map(Number);
     return mo === 1 ? makeDate(y - 1, 12, +m[1]) : makeDate(y, mo - 1, +m[1]);
   }],
-  [/(?<![\d个])(\d{1,2})[日号](?!线|楼)/, (m, today) => {
+  [/(?<![\d个])(\d{1,2})(?:日(?!用)|号(?!线|楼))/, (m, today) => {
     const [y, mo] = today.split("-").map(Number);
     const current = makeDate(y, mo, +m[1]);
     if (current && current <= today) return current;

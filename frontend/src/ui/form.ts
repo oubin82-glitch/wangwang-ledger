@@ -75,11 +75,7 @@ export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
 
     const remove = options.onDelete && h("button", {
       type: "button", class: "danger",
-      onclick: (event: Event) => {
-        const button = event.currentTarget as HTMLButtonElement;
-        if (button.dataset.armed) { finish(null); options.onDelete!(); }
-        else { button.dataset.armed = "1"; button.textContent = "再点一次删除"; }
-      },
+      onclick: () => { finish(null); options.onDelete!(); }, // 删错了可以撤销，不用再确认
     }, "删除");
 
     const dialog = h("dialog", { onclose: () => finish(null) }, // 按 Esc 或切换页面时走这里

@@ -13,6 +13,7 @@ import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
 import { lineIcon } from "./icons";
 import { entryList } from "./list";
+import { keepSafeNotice } from "./install";
 import { budgetCard, dueList, frequentRow } from "./plan";
 
 interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
@@ -59,7 +60,13 @@ async function save(
 }
 
 /** 切换页面时保留没提交的文字；两个账本分开存，真实内容不会带进演示模式 */
-const unsent = { demo: "", mine: "" };
+const UNSENT_KEY = "wangwang-unsent";
+const unsent = {
+  demo: "",
+  // 手机切到别的应用时网页可能被系统关掉，所以写了一半的话要存下来
+  get mine() { return localStorage.getItem(UNSENT_KEY) ?? ""; },
+  set mine(text: string) { if (text) localStorage.setItem(UNSENT_KEY, text); else localStorage.removeItem(UNSENT_KEY); },
+};
 
 /** 话筒在这台设备上好不好用，只记在本机 */
 const VOICE_KEY = "wangwang-voice";
@@ -216,6 +223,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   const recent = app.entries.slice(0, 6);
 
   return h("section", {},
+    !demo && keepSafeNotice(app.entries.length > 0),
     remind && h("p", { class: "notice" },
       "已经超过 14 天没有备份。清除浏览器数据会丢失全部账单，", h("a", { href: "#settings" }, "现在去备份"), "。"),
     h("p", { class: "slogan" }, "说一句就记好，日子越过越旺"),

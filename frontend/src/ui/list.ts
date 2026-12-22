@@ -103,11 +103,12 @@ export function entryList(app: App, entries: Entry[]): HTMLElement {
 const filters = { from: "", to: "", category: "", keyword: "" };
 const PAGE = 100;
 
+/** 关键词会找备注、原话、商户、分类和金额 */
 export function filterEntries(entries: Entry[], f: typeof filters): Entry[] {
   const keyword = f.keyword.trim().toLowerCase();
   return entries.filter((e) =>
     (!f.from || e.date >= f.from) && (!f.to || e.date <= f.to) && (!f.category || e.category === f.category) &&
-    (!keyword || `${e.note} ${e.rawText ?? ""}`.toLowerCase().includes(keyword)));
+    (!keyword || `${e.note} ${e.rawText ?? ""} ${e.merchant ?? ""} ${e.category} ${(e.amountCents / 100).toFixed(2)}`.toLowerCase().includes(keyword)));
 }
 
 export async function renderList(app: App): Promise<HTMLElement> {
@@ -132,7 +133,7 @@ export async function renderList(app: App): Promise<HTMLElement> {
   const to = h("input", { type: "date", value: filters.to, "aria-label": "结束日期", onchange: bind("to") });
   const category = select(["", ...CATEGORIES], filters.category, { "aria-label": "分类", onchange: bind("category") });
   category.options[0].textContent = "全部分类";
-  const keyword = h("input", { type: "search", placeholder: "搜索备注", value: filters.keyword, "aria-label": "关键词", oninput: bind("keyword") });
+  const keyword = h("input", { type: "search", placeholder: "搜备注、金额", value: filters.keyword, "aria-label": "关键词", oninput: bind("keyword") });
   update();
 
   return h("section", {}, h("h1", {}, "账单"),
