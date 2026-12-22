@@ -4,7 +4,7 @@ import { DEMO_EXAMPLES, demoFallback, EXAMPLES, QUESTIONS } from "../demo/data";
 import { parseText } from "../parser";
 import { looksLikeQuestion, understand } from "../query/parse";
 import { runQuery } from "../query/run";
-import { listen, speechClass, USE_KEYBOARD, type Session } from "../speech";
+import { listen, nextVoiceState, speechClass, type Session, type VoiceState } from "../speech";
 import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
 import { answerCard } from "./answer";
@@ -60,6 +60,9 @@ async function save(
 /** 切换页面时保留没提交的文字；两个账本分开存，真实内容不会带进演示模式 */
 const unsent = { demo: "", mine: "" };
 
+/** 话筒在这台设备上好不好用，只记在本机 */
+const VOICE_KEY = "wangwang-voice";
+
 /** 正在进行的语音识别。换页面、换账本或开始打字时要停掉 */
 let listening: Session | null = null;
 window.addEventListener("hashchange", () => { listening?.cancel(); listening = null; });
@@ -75,7 +78,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   const input = h("textarea", {
     id: "quick-input", rows: 2, maxlength: 200, enterkeyhint: "done", autocomplete: "off",
     placeholder: "记账：昨天和同事吃饭 AA 80 元\n查账：上个月吃饭花了多少", "aria-label": "一句话记账或查账", value: unsent[mode],
-    oninput: () => { cancelMic(); unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); label(); },
+    oninput: () => { cancelMic(); micStatus.replaceChildren(); unsent[mode] = input.value; if (!startedAt) startedAt = Date.now(); label(); },
     onkeydown: (event: KeyboardEvent) => {
       // 中文输入法选词时也会触发回车，要排除
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); }
@@ -102,12 +105,23 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     showMic(false);
   };
 
+  /** 弹出键盘，并在输入框下面提示。不用底部提示条，因为会被键盘挡住 */
+  function useKeyboard(canRetry: boolean): void {
+    input.focus();
+    const phone = matchMedia("(pointer: coarse)").matches;
+    micStatus.replaceChildren(
+      phone ? "点键盘上的话筒说话，说完点“记一笔”" : "按 Win+H 用系统自带的语音输入，说完点“记一笔”",
+      canRetry ? h("button", { type: "button", class: "link", onclick: () => speak(true) }, "再试话筒") : "");
+  }
+
   /** 只把话变成文字填进输入框，不自动入库：金额听错了还来得及改 */
-  function speak(): void {
+  function speak(retry = false): void {
     if (busy) return;
     if (listening) { listening.stop(); return; }
     const Recognizer = speechClass(window);
-    if (!Recognizer) { toast(USE_KEYBOARD, undefined, 6000); input.focus(); return; }
+    if (!Recognizer) { useKeyboard(false); return; }
+    // 失败过就不再让人白等，直接用键盘
+    if (!retry && localStorage.getItem(VOICE_KEY) === "failed") { useKeyboard(true); return; }
     const before = input.value.trim();
     if (!startedAt) startedAt = Date.now();
     showMic(true);
@@ -118,6 +132,8 @@ export async function renderHome(app: App): Promise<HTMLElement> {
         ended = true;
         listening = null;
         showMic(false);
+        const state = nextVoiceState(localStorage.getItem(VOICE_KEY) as VoiceState, problem, navigator.onLine);
+        if (state) localStorage.setItem(VOICE_KEY, state); else localStorage.removeItem(VOICE_KEY);
         if (problem) { if (!input.value) startedAt = 0; toast(problem, undefined, 6000); } else button.focus();
       },
     });

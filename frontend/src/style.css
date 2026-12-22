@@ -78,6 +78,7 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(
 .mic.on { color: #fff; background: var(--accent); animation: pulse 1.4s infinite; }
 .mic-status { margin: 8px 6px 0; }
 .mic-status:empty { display: none; }
+.mic-status .link { min-height: 32px; margin-left: 6px; }
 @keyframes pulse { from { box-shadow: 0 0 0 0 #c8201f66; } to { box-shadow: 0 0 0 12px #c8201f00; } }
 @media (prefers-reduced-motion: reduce) { .mic.on { animation: none; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

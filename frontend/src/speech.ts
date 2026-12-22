@@ -32,6 +32,19 @@ export const NO_TEXT = `听到了声音，但浏览器没有转出文字。${KEY
 export const MAX_LISTEN_MS = 20_000;
 const STOP_WAIT_MS = 3_000;
 
+/** 话筒在这台设备上的情况：好用、不好用、还不知道 */
+export type VoiceState = "ok" | "failed" | null;
+
+/**
+ * 根据这次结果更新记录。只有换键盘才能解决的问题才算“不好用”，没给权限、没出声都不算；
+ * 断网是暂时的，也不算。以前好用过的，要连续失败两次才算。
+ */
+export function nextVoiceState(before: VoiceState, problem: string | undefined, online: boolean): VoiceState {
+  if (!problem) return "ok";
+  if (!online || !problem.endsWith(KEYBOARD_TIP)) return before;
+  return before === "ok" ? null : "failed";
+}
+
 export function speechClass(scope: object = globalThis): RecognitionClass | null {
   const s = scope as { SpeechRecognition?: RecognitionClass; webkitSpeechRecognition?: RecognitionClass };
   return s.SpeechRecognition ?? s.webkitSpeechRecognition ?? null;

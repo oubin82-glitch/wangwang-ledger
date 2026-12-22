@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseText } from "../src/parser";
-import { cleanSpeech, listen, MAX_LISTEN_MS, NO_TEXT, speechClass, USE_KEYBOARD, type Recognition } from "../src/speech";
+import { cleanSpeech, listen, MAX_LISTEN_MS, nextVoiceState, NO_TEXT, speechClass, USE_KEYBOARD, type Recognition } from "../src/speech";
 
 /** 假的浏览器识别器，由测试决定什么时候返回什么 */
 class Fake implements Recognition {
@@ -95,6 +95,31 @@ describe("语音识别", () => {
   it("认得带前缀的浏览器，不支持时返回空", () => {
     expect(speechClass({ webkitSpeechRecognition: Fake })).toBe(Fake);
     expect(speechClass({})).toBeNull();
+  });
+});
+
+describe("记住话筒好不好用", () => {
+  const problemOf = (error: string) => {
+    const { onEnd, r } = begin();
+    r.onerror?.({ error });
+    r.onend?.();
+    return onEnd.mock.calls[0][0] as string;
+  };
+
+  it.each(["network", "service-not-allowed", "language-not-supported"])("%s 失败一次就记住", (error) =>
+    expect(nextVoiceState(null, problemOf(error), true)).toBe("failed"));
+  it.each(["not-allowed", "no-speech", "audio-capture"])("%s 是能自己解决的，不记", (error) =>
+    expect(nextVoiceState(null, problemOf(error), true)).toBeNull());
+
+  it("断网时失败不算，已经记住的不变", () => {
+    expect(nextVoiceState(null, NO_TEXT, false)).toBeNull();
+    expect(nextVoiceState("failed", NO_TEXT, false)).toBe("failed");
+  });
+  it("识别成功后恢复；以前好用的，连续失败两次才算不好用", () => {
+    expect(nextVoiceState("failed", undefined, true)).toBe("ok");
+    const once = nextVoiceState("ok", NO_TEXT, true);
+    expect(once).toBeNull();
+    expect(nextVoiceState(once, NO_TEXT, true)).toBe("failed");
   });
 });
 
