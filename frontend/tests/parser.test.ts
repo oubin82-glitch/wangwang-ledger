@@ -81,6 +81,13 @@ describe("规则解析", () => {
     "4个人吃火锅一共320 AA", "红包 200", "打车去医院 30", "买东西 50", "衣服退款 99", "早餐8块，打车25，一共33", "吃饭",
   ])("没把握时不逞强：%s", (text) => expect(parseByRules(text, TODAY).confident).toBe(false));
 
+  it.each([
+    ["昨天早餐 8 块", "2026-12-21", "早餐"], ["昨天晚饭 30", "2026-12-21", "晚饭"], ["昨天中午饭 20", "2026-12-21", "中午饭"],
+    ["前天早点 5 块", "2026-12-20", "早点"], ["昨晚饭 30", "2026-12-21", "晚饭"], ["今天晚餐 40", "2026-12-22", "晚餐"],
+    ["昨晚点外卖 30", "2026-12-21", "点外卖"], ["昨天早上咖啡 15", "2026-12-21", "咖啡"], ["今早奶茶 12", "2026-12-22", "奶茶"],
+  ])("日期后面紧跟三餐时不吃字：%s", (text, date, note) => {
+    expect(parseByRules(text, TODAY)).toMatchObject({ confident: true, drafts: [{ date, note, category: "餐饮" }] });
+  });
   it("缺金额时保留空值，不编造", () => {
     expect(parseByRules("昨天打车", TODAY).drafts).toMatchObject([{ amountCents: null, category: "交通" }]);
   });

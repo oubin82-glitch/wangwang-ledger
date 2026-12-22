@@ -45,7 +45,9 @@ function makeDate(year: number, month: number, day: number): string | null {
   return isValidDate(value) ? value : null;
 }
 
-const PERIOD = "(?:早上|上午|中午|下午|晚上|夜里|早|晚)?";
+// “昨天早餐”里的“早”属于“早餐”，不能当时间去掉；“昨晚点外卖”的“晚”才是时间
+const EARLY_LATE = "早(?![餐饭点])|晚(?![餐饭])";
+const PERIOD = `(?:早上|上午|中午(?![餐饭])|下午|晚上|夜里|${EARLY_LATE})?`;
 
 const RULES: Rule[] = [
   [/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})[日号]?/, (m) => makeDate(+m[1], +m[2], +m[3])],
@@ -66,9 +68,9 @@ const RULES: Rule[] = [
     return mo === 1 ? makeDate(y - 1, 12, +m[1]) : makeDate(y, mo - 1, +m[1]);
   }],
   [new RegExp(`大前天${PERIOD}`), (_, today) => addDays(today, -3)],
-  [new RegExp(`前[天日]${PERIOD}|前晚`), (_, today) => addDays(today, -2)],
-  [new RegExp(`昨[天日]${PERIOD}|昨[晚早]`), (_, today) => addDays(today, -1)],
-  [new RegExp(`今[天日]${PERIOD}|今[晚早]|刚刚|刚才`), (_, today) => today],
+  [new RegExp(`前[天日]${PERIOD}|前(?:${EARLY_LATE}|(?=晚[餐饭]))`), (_, today) => addDays(today, -2)],
+  [new RegExp(`昨[天日]${PERIOD}|昨(?:${EARLY_LATE}|(?=[早晚][餐饭点]))`), (_, today) => addDays(today, -1)],
+  [new RegExp(`今[天日]${PERIOD}|今(?:${EARLY_LATE}|(?=[早晚][餐饭点]))|刚刚|刚才`), (_, today) => today],
   [/(\d{1,2}|[一两二三四五六七八九十])天前/, (m, today) => addDays(today, -(CN_NUM[m[1]] ?? +m[1]))],
   [/上(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/, (m, today) =>
     addDays(today, -weekday(today) - 7 + WEEK[m[1]])],
