@@ -11,6 +11,7 @@ function headline(q: Query, a: Answer): string {
   const count = a.entries.length;
   if (!count) return "没有符合条件的账单";
   switch (q.metric) {
+    case "最近一次": return `最近一次是 ${a.entries[0].date}，${money(a.entries[0].amountCents)} 元`;
     case "结余": return `结余 ${money(a.balance.balance)} 元`;
     case "笔数": return `${count} 笔，共 ${money(a.totalCents)} 元`;
     case "日均": return `平均每天 ${money(Math.round(a.totalCents / a.days))} 元`;

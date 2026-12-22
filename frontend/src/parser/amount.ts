@@ -43,6 +43,13 @@ export function chineseToNumber(text: string): number | null {
   return total;
 }
 
+function chineseDecimal(text: string): number | null {
+  const [whole, digits] = text.split("点");
+  const base = chineseToNumber(whole);
+  if (base === null || !digits) return base;
+  return Number(`${base}.${[...digits].map((d) => DIGITS[d]).join("")}`);
+}
+
 export interface AmountMatch {
   cents: number;
   start: number;
@@ -56,7 +63,8 @@ const COUNTER =
   "小时|分钟|点(?!外卖|餐|心|了|菜)|号|月(?!饼)|日(?!用)|年(?!货|终)|路(?!费|边)|线|楼|层|岁|折|倍|排(?!骨)|集|节|顿|串(?!串)|根|颗|辆|把|幅|晚(?![饭餐]|上[吃喝和跟去在看打买])|%";
 
 const ARABIC = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
-const CHINESE = "[零〇一二两三四五六七八九十百千万]+";
+// “八点五元”是 8.5 元；后面没有钱的单位就是钟点
+const CHINESE = "[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二两三四五六七八九]{1,2}(?=\\s*[块元]))?";
 
 const AMOUNT_RE = new RegExp(
   String.raw`(?<sign>[¥￥]\s*)?(?:(?<arabic>${ARABIC})(?<scale>[万千百kKwW])?|(?<chinese>${CHINESE}))` +
@@ -100,7 +108,7 @@ export function findAmounts(text: string): AmountMatch[] {
 
     const base = g.arabic
       ? Number(g.arabic.replaceAll(",", "")) * (g.scale ? SCALE[g.scale] : 1)
-      : chineseToNumber(g.chinese);
+      : chineseDecimal(g.chinese);
     if (base === null || !Number.isFinite(base)) continue;
 
     const yuan = g.jiao ? base / 10 : base + tailToYuan(g.tail);

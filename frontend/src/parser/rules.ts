@@ -13,7 +13,13 @@ export interface RuleResult {
 
 /** 出现这些说法时，句子里的数字不一定就是“我花的钱”，规则不逞强 */
 const COMPLEX =
-  /总共|一共|总计|合计|均摊|平摊|平分|人均|每人|一人|各付|退款|退了|退回|退给|报销|借|还款|还钱|还了|押金|打折|优惠|原价|找零|代付|垫付|帮.{0,6}(?:付|买|带)|不是|没买|取消|转账|转给|预算|打算|想买|如果|多少/;
+  /还我|总共|一共|总计|合计|均摊|平摊|平分|人均|每人|一人|各付|退款|退了|退回|退给|报销|借|还款|还钱|还了|押金|打折|优惠|原价|找零|代付|垫付|帮.{0,6}(?:付|买|带)|不是|没买|取消|转账|转给|预算|打算|想买|如果|多少/;
+/** “八点五元”可能是 8.5 元，也可能是八点钟花了 5 元 */
+const CLOCK_OR_MONEY = /[一二两三四五六七八九十]点[一二两三四五六七八九]\s*[块元]/;
+const MEASURE = "[个杯份斤瓶张盒包件条只支袋本串碗]";
+/** “2 块一个，买了 3 个”要做乘法 */
+const UNIT_PRICE = new RegExp(`(?:块钱?|元|毛)\\s*(?:一|每|/)\\s*${MEASURE}`);
+const QUANTITY = new RegExp(`(?:\\d+|[两二三四五六七八九十]+)\\s*${MEASURE}`);
 const PEOPLE = /(?:\d+|[一二两三四五六七八九十]+)\s*个?人|[俩仨]/;
 
 /** 按标点断句，但不切开 1,200 里的逗号 */
@@ -58,7 +64,8 @@ function splitByAmount(part: string): string[] {
 function cleanNote(text: string): string {
   return text
     .replace(/花了|用了|花费|付了|\bAA\b|AA制?/gi, " ")
-    .replace(/[，,。；;、：:]+/g, " ")
+    .replace(/(?:早上|上午|中午|下午|晚上)?\d{1,2}点(?:半|钟|\d{1,2}分?)?(?!外卖|餐|心|菜)/g, " ") // “11点打车”只留“打车”
+    .replace(/[，,。；;、：:/]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -69,6 +76,9 @@ export function parseByRules(text: string, today: string): RuleResult {
 
   if (COMPLEX.test(text)) reasons.add("包含均摊、退款等复杂说法");
   if (/AA/i.test(text) && PEOPLE.test(text)) reasons.add("AA 且提到人数，可能需要做除法");
+
+  if (CLOCK_OR_MONEY.test(text)) reasons.add("分不清是几点还是几块几");
+  if (UNIT_PRICE.test(text) && QUANTITY.test(text)) reasons.add("提到了单价和数量，可能需要做乘法");
 
   const { parts, leftover } = mergeClauses(splitClauses(text));
   if (leftover) {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { readBill } from "../src/importer";
 import { parseText } from "../src/parser";
+import { looksLikeQuestion, understand } from "../src/query/parse";
+import { runQuery } from "../src/query/run";
 import { mayBeCleared } from "../src/ui/install";
 import { filterEntries } from "../src/ui/list";
 import { entry } from "./helpers";
@@ -40,6 +43,12 @@ describe("日常说法", () => {
   });
 });
 
+describe("选错文件时说清楚怎么办", () => {
+  it.each([["坏的.xlsx", "重新导出"], ["微信账单.zip", "解压"], ["照片.jpg", "只支持"]])("%s", async (name, words) => {
+    await expect(readBill(new File(["not a zip"], name))).rejects.toThrow(words);
+  });
+});
+
 describe("找账单和防丢失提醒", () => {
   it("能按商户、金额、分类找", () => {
     const list = [entry({ note: "a", merchant: "某某超市", amountCents: 8650 }), entry({ note: "b", category: "交通" })];
@@ -54,4 +63,65 @@ describe("找账单和防丢失提醒", () => {
     expect(mayBeCleared({ userAgent: "Macintosh", platform: "MacIntel", maxTouchPoints: 0 })).toBe(false);
     expect(mayBeCleared({ userAgent: "Android 15", platform: "Linux armv8l", maxTouchPoints: 5 })).toBe(false);
   });
+});
+
+describe("日期说法", () => {
+  it.each([
+    ["一周前理发30", "2026-12-15"], ["两周前体检500", "2026-12-08"], ["12/20买菜30", "2026-12-20"], ["12-20买菜30", "2026-12-20"],
+    ["12/25买菜30", "2025-12-25"], ["买菜30 12-20", "2026-12-20"], ["7-11买饭团12", TODAY], ["10-12点停车15元", TODAY], ["打车大概25-30块", TODAY],
+  ])("%s 是 %s", async (text, date) => expect((await parseText(text, TODAY, null)).drafts[0].date).toBe(date));
+  it("一个月前说不准是哪天，要确认", async () => {
+    expect((await parseText("一个月前买书30", TODAY, null)).confirm).toContain("日期不明确");
+  });
+});
+
+describe("金额可能要算、可能有歧义时，先问用户", () => {
+  it("八点五元按 8.5 元填好，但要确认", async () => {
+    const { drafts, confirm } = await parseText("早餐八点五元", TODAY, null);
+    expect(drafts[0].amountCents).toBe(850);
+    expect(confirm.length).toBeGreaterThan(0);
+  });
+  it.each(["包子2块一个买了3个", "奶茶15元一杯买了两杯", "朋友还我打车钱30"])("%s", async (text) =>
+    expect((await parseText(text, TODAY, null)).confirm.length).toBeGreaterThan(0));
+  it("只说单价、没说数量的照常入库", async () => expect((await parseText("奶茶15块一杯", TODAY, null)).confirm).toEqual([]));
+  it.each(["妈妈给我200", "朋友还我100", "退款35", "利息2.3", "抢红包3.5"])("%s 默认是收入", async (text) =>
+    expect((await parseText(text, TODAY, null)).drafts[0].type).toBe("收入"));
+});
+
+describe("查账问法", () => {
+  const list = [
+    entry({ note: "奶茶", date: "2026-12-05", amountCents: 1500 }), entry({ note: "奶茶", date: "2026-12-12", amountCents: 1800 }),
+    entry({ note: "理发", category: "其他", date: "2026-10-03", amountCents: 3000 }), entry({ note: "理发", category: "其他", date: "2026-08-01", amountCents: 9900 }),
+    entry({ note: "地铁", category: "交通", date: "2026-12-10", amountCents: 600 }),
+    entry({ note: "工资", category: "工资", type: "收入", date: "2026-12-10", amountCents: 500000 }),
+  ];
+  const ask = async (text: string) => {
+    expect(looksLikeQuestion(text)).toBe(true);
+    const { query } = await understand(text, TODAY, list, null);
+    return { query, answer: runQuery(query, list, TODAY) };
+  };
+
+  it("奶茶喝了几次", async () => expect((await ask("奶茶喝了几次")).answer.entries).toHaveLength(2));
+  it.each(["12月1号到12月10号花了多少", "12月1号到10号花了多少", "12月1日至10日花了多少"])("日期范围：%s", async (text) => {
+    const { query, answer } = await ask(text);
+    expect([query.from, query.to, answer.totalCents]).toEqual(["2026-12-01", "2026-12-10", 2100]);
+  });
+  it("范围写反了不硬答", async () => { await expect(ask("12月10号到12月1号花了多少")).rejects.toThrow("没看懂"); });
+  it.each(["上次理发是什么时候", "最近一次理发是什么时候", "我上次什么时候理发"])("%s：查全部时间，给最近的一次", async (text) => {
+    const { query, answer } = await ask(text);
+    expect([query.metric, answer.entries[0].date]).toEqual(["最近一次", "2026-10-03"]);
+  });
+  it.each<[string, number]>([["这个月花在交通上多少钱", 600], ["这个月吃了多少钱", 3300]])("%s", async (text, cents) =>
+    expect((await ask(text)).answer.totalCents).toBe(cents));
+  it("账单写“电影票”，问“看电影”也找得到", async () => {
+    const tickets = [entry({ note: "电影票", category: "娱乐", date: "2026-12-02" })];
+    const { query } = await understand("上次看电影是什么时候", TODAY, tickets, null);
+    expect(runQuery(query, tickets, TODAY).entries).toHaveLength(1);
+  });
+  it("存了多少就是结余", async () => expect((await ask("这个月存了多少钱")).query.metric).toBe("结余"));
+  it.each(["花得最多的是哪一类", "钱都花到哪去了", "这个月钱都花在哪了"])("%s：分类排行", async (text) =>
+    expect((await ask(text)).query.metric).toBe("分类排行"));
+  it("问预算时告诉去哪看", async () => { await expect(ask("预算还剩多少")).rejects.toThrow("本月预算"); });
+  it.each(["多少有点贵的咖啡30", "最贵的一次理发200", "买了几本书80", "去看看爸妈打车50"])("这是记账，不是提问：%s", (text) =>
+    expect(looksLikeQuestion(text)).toBe(false));
 });

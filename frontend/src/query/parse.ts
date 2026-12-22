@@ -5,7 +5,7 @@ import { matchCategories } from "../parser/category";
 import { extractDate } from "../parser/date";
 import type { Category, Entry, TxType } from "../types";
 
-export type Metric = "合计" | "笔数" | "日均" | "最大一笔" | "明细" | "分类排行" | "结余";
+export type Metric = "最近一次" | "合计" | "笔数" | "日均" | "最大一笔" | "明细" | "分类排行" | "结余";
 export type Period = "未提到" | "今天" | "昨天" | "本周" | "上周" | "本月" | "上月" | "今年" | "去年" | "近几天" | "指定日期" | "全部";
 
 export interface Query {
@@ -30,8 +30,8 @@ export const EMPTY_QUERY: Query = {
   minCents: null, maxCents: null, minExclusive: false, maxExclusive: false,
 };
 
-const ASK = /多少|几笔|几次|哪些|哪几|哪里|花在哪|用在哪|最[贵大多高]的?(?:一|那|是)/;
-const ASK_WITHOUT_AMOUNT = /结余|明细|日均|平均每|排行|占比|最[贵大多高]|^(?:帮我|给我)?(?:查(?:一下|询|查|下)|统计(?!学))/;
+const ASK = /多少(?!有点)|几笔|几次|哪些|哪几|哪里|哪[一个]?类|[花用][在到]哪|(?:超过|大于|低于|小于|以上|以下).*最[贵大多高]|什么时候/;
+const ASK_WITHOUT_AMOUNT = /结余|明细|日均|平均每|排行|占比|最[贵大多高]|买了(?:什么|啥)|账单$|^(?:帮我|给我)?(?:看看|查(?:一下|询|查|下)|统计(?!学))/;
 
 /** 分清是在提问还是在记账。“查血 80”“统计学教材 45”是记账。 */
 export function looksLikeQuestion(text: string): boolean {
@@ -63,16 +63,17 @@ const PERIODS: [RegExp, (m: RegExpMatchArray) => Partial<Query>][] = [
 ];
 
 const METRICS: [RegExp, Metric][] = [
-  [/结余|还?剩下?了?/, "结余"],
-  [/(?:钱)?(?:都|主要)?[花用][在到]了?(?:哪里?|什么(?:地方|上面?)?)了?|(?:哪|什么)[个些种类]?(?:分类|类别|方面)?[花用]?[得的]?钱?最多|分类(?:占比|排行)|各个?分类/, "分类排行"],
+  [/结余|还?剩下?了?|[存攒]下?了?(?=多少)/, "结余"],
+  [/上一?次|(?:是|在)?什么时候/, "最近一次"],
+  [/[花用]?[得的]?最多的?是?哪[一个]?[类种]|(?:钱)?(?:都|主要)?[花用][在到]了?(?:哪里?|什么(?:地方|上面?)?)去?了?|(?:哪|什么)[个些种类]?(?:分类|类别|方面)?[花用]?[得的]?钱?最多|分类(?:占比|排行)|各个?分类/, "分类排行"],
   [/[花用]?[得的]?最[贵大多高]的?(?:[一那]?[笔次单顿个])?/, "最大一笔"],
   [/平均(?:每天|每日|一天)|每天平均|日均/, "日均"],
   [/[几][笔次回]|多少[笔次回]/, "笔数"],
-  [/(?:买了?)?(?:哪些|哪几[笔次])(?:东西|账单)?|明细|列出来?/, "明细"],
+  [/(?:买了?)?(?:哪些|哪几[笔次])(?:东西|账单)?|[买花]了(?:什么|啥)|明细|列出来?/, "明细"],
 ];
 
 /** 句子两头没有含义的字，去掉后剩下的才是要查的内容 */
-const FILLER_HEAD = /^(?:帮我|给我|请|查一下|查询|查查|查下|统计|看看|我|一共|总共|总计|合计|共|在|的|了|是|有|都|里|账单|消费)+/;
+const FILLER_HEAD = /^(?:钱|帮我|给我|请|查一下|查询|查查|查下|统计|看看|我|一共|总共|总计|合计|共|在|的|了|是|有|都|里|账单|消费)+/;
 const FILLER_TAIL = /(?:一共|总共|总计|合计|多少|是|什么|钱|了|的|有|在|里|上|共|都|呢|吗|啊|账单|方面|类|得|平均|元|块|笔)+$/;
 
 const toNumber = (text: string) => (/^\d+$/.test(text) ? Number(text) : chineseToNumber(text) ?? 0);
@@ -94,8 +95,11 @@ export interface QueryParse {
 
 export function parseQueryByRules(text: string, today: string, entries: Entry[]): QueryParse {
   const query: Query = { ...EMPTY_QUERY };
-  let confident = !COMPLEX.test(text);
-  let rest = text.replace(/[？?，,。！!“”"：:]/g, " ");
+  let rest = text.replace(/[？?，,。！!“”"：:]/g, " ").replace(/最近的?一次|最后一次/, "上次");
+  // “12月1号到10号”
+  const span = rest.match(/((?:\d{1,2}月)?\d{1,2}[日号])\s*[到至~-]\s*((?:(\d{1,2})月)?\d{1,2}[日号])/);
+  if (span) rest = rest.replace(span[0], " ");
+  let confident = !COMPLEX.test(rest);
   const take = (pattern: RegExp): RegExpMatchArray | null => {
     const match = rest.match(pattern);
     if (match) rest = rest.replace(match[0], " ");
@@ -115,6 +119,14 @@ export function parseQueryByRules(text: string, today: string, entries: Entry[])
 
   // 时间：先认“12 月”，再认具体某天，最后认“上个月”这类范围
   let periods = 0;
+  if (span) {
+    const monthOf = span[1].match(/^\d{1,2}月/)?.[0] ?? "";
+    const first = extractDate(span[1], today).date;
+    const last = extractDate(span[3] ? span[2] : monthOf + span[2], today).date;
+    if (first && last && first <= last) Object.assign(query, { period: "指定日期", from: first, to: last });
+    else confident = false;
+    periods += 1;
+  }
   const month = take(/(今年|去年)?的?(\d{1,2}|十[一二]?|[一二三四五六七八九])月(?:份|(?!\s*\d))/);
   if (month) {
     const range = monthRange(toNumber(month[2]), month[1], today);
@@ -138,18 +150,22 @@ export function parseQueryByRules(text: string, today: string, entries: Entry[])
 
   // 要算什么
   const metrics = METRICS.filter(([pattern]) => take(pattern));
+  if (metrics[0]?.[1] === "最近一次") {
+    take(/上一?次|(?:是|在)?什么时候/); // “上次…什么时候”两个词都要去掉
+    if (periods === 0) query.period = "全部";
+  }
   if (metrics.length) query.metric = metrics[0][1];
   if (metrics.length > 1) confident = false;
 
   // 收入还是支出
   const income = take(/收入|进账|入账|赚了?|挣了?/);
-  const expense = take(/支出|开销|花费|消费|花(?=了|掉|的|得|多少|\s|$)[了掉的得]?|用[了掉]/);
+  const expense = take(/支出|开销|花费|消费|[花用]在|花(?=了|掉|的|得|多少|\s|$)[了掉的得]?|用[了掉]/);
   if (income && expense) confident = false;
   if (income) query.type = "收入";
 
   // 剩下的内容：分类名，或备注、商户里的关键词
   for (const piece of rest.split(/\s+/)) {
-    const word = piece.replace(FILLER_HEAD, "").replace(FILLER_TAIL, "");
+    const word = piece.replace(FILLER_HEAD, "").replace(FILLER_TAIL, "").replace(/(?<=.{2})[喝吃买去坐交]$/, ""); // “奶茶喝了几次”
     if (!word) continue;
     const category = CATEGORY_WORDS[word];
     if (category && !query.category) {
@@ -157,9 +173,12 @@ export function parseQueryByRules(text: string, today: string, entries: Entry[])
       if (category === "工资" && !expense) query.type = "收入";
       continue;
     }
-    const keyword = toKeyword(word);
+    let keyword = toKeyword(word);
+    // 账单写的是“电影票”，问的是“看电影”：找不到时去掉开头的动词再找
+    const bare = keyword.replace(/^[看坐打交充去做](?=.{2})/, "");
+    if (bare !== keyword && !entries.some((e) => matchesKeyword(e, keyword)) && entries.some((e) => matchesKeyword(e, bare))) keyword = bare;
     // 账本里有，或是认识的消费词，才当关键词；否则说明没看懂
-    const known = entries.some((e) => matchesKeyword(e, keyword)) || matchCategories(keyword).length > 0;
+    const known = entries.some((e) => matchesKeyword(e, keyword)) || matchCategories(`买${keyword}`).length > 0;
     if (query.keyword || keyword.length < 2 || keyword.length > 10 || !known) confident = false;
     query.keyword ??= keyword;
   }
@@ -177,6 +196,7 @@ export type QueryFallback = (text: string, today: string) => Promise<Query>;
 export async function understand(
   text: string, today: string, entries: Entry[], fallback: QueryFallback | null,
 ): Promise<{ query: Query; by: "规则" | "模型" }> {
+  if (/预算/.test(text)) throw new Error("预算请看首页的“本月预算”，没有显示的话先到“设置”里填写");
   const { query, confident } = parseQueryByRules(text, today, entries);
   if (confident) return { query, by: "规则" };
   if (!fallback) throw new Error("没看懂这个问题。可以试试“上个月吃饭花了多少”“今年最贵的一笔”");

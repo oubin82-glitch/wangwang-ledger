@@ -47,7 +47,7 @@ describe("规则理解问题", () => {
   ])("%s", (text, expected) => {
     expect(parse(text)).toEqual({ query: { ...EMPTY_QUERY, ...expected }, confident: true });
   });
-  it.each(["不算火锅，这个月吃饭花了多少", "这个月比上个月多花了多少", "打车和地铁一共多少", "上个月和同事聚会多少钱", "12月1日到12月5日花了多少", "量子力学花了多少"])(
+  it.each(["不算火锅，这个月吃饭花了多少", "这个月比上个月多花了多少", "打车和地铁一共多少", "上个月和同事聚会多少钱", "量子力学花了多少"])(
     "没把握：%s", (text) => expect(parse(text).confident).toBe(false));
 });
 

@@ -52,7 +52,7 @@ export function matchCategories(text: string): Category[] {
   return strong.length ? strong : match(text, WEAK);
 }
 
-const INCOME = /提成|稿费|卖二手|卖闲置|工资|薪水|薪资|奖金|年终奖|收到|收入|进账|到账|赚了|赚到|卖了|卖掉|领了|抢到|给我.{0,4}红包/;
+const INCOME = /还我|给我\s*$|利息|捡到|中奖|退款|退货|抢红包|提成|稿费|卖二手|卖闲置|工资|薪水|薪资|奖金|年终奖|收到|收入|进账|到账|赚了|赚到|卖了|卖掉|领了|抢到|给我.{0,4}红包/;
 const PAY_OUT = /(?<!给我)(?:发了?红包|包了?红包)|给(?!我).{0,6}红包|送/;
 
 /** 返回收支方向；说不清时为 null（例如只说“红包 200”） */

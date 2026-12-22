@@ -5,7 +5,7 @@ import { extractDate, isValidDate } from "./date";
 export const CONFIRM_ABOVE_CENTS = 1000 * 100;
 
 /** 这些情况是否真的算收支，要由用户判断 */
-const AMBIGUOUS = /退款|退了|退回|报销|借|还款|还钱|还了|押金|垫付|代付|转账/;
+const AMBIGUOUS = /还我|退款|退了|退回|报销|借|还款|还钱|还了|押金|垫付|代付|转账/;
 
 /**
  * 判断要不要弹确认卡片，返回需要确认的原因；空数组表示可以直接入库。

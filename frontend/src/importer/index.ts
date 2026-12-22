@@ -15,8 +15,10 @@ export async function readBill(file: File): Promise<Bill> {
   }
   if (/\.xlsx$/i.test(file.name)) {
     const { readSheet } = await import("read-excel-file/browser");
-    return parseRows(await readSheet(file));
+    const rows = await readSheet(file).catch(() => { throw new Error("这个 .xlsx 文件打不开，可能没下载完整，请重新导出再试"); });
+    return parseRows(rows);
   }
+  if (/\.(?:zip|rar|7z)$/i.test(file.name)) throw new Error("这是压缩包。请先用收到的密码解压，再选里面的账单文件");
   throw new Error("只支持支付宝的 .csv 和微信的 .xlsx 账单");
 }
 

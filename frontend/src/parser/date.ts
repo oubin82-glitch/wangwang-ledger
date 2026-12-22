@@ -57,6 +57,11 @@ const RULES: Rule[] = [
     const thisYear = makeDate(year, +m[1], +m[2]);
     return thisYear && thisYear > today ? makeDate(year - 1, +m[1], +m[2]) : thisYear;
   }],
+  // 12/20、12-20，要在句首或空格后面。不包括便利店“7-11”和“5-6块”“10-12点”这类范围
+  [/(?<=^|[\s,，在])(?!7-11)(\d{1,2})[-/](\d{1,2})(?![\d.\-/]|\s*(?:块|元|毛|个|人|斤|折|杯|份|点|分|小时|天|岁|号|楼|层|路|样|次))/, (m, today) => {
+    const thisYear = makeDate(+today.slice(0, 4), +m[1], +m[2]);
+    return thisYear && thisYear > today ? makeDate(+today.slice(0, 4) - 1, +m[1], +m[2]) : thisYear;
+  }],
   [/上个?月(\d{1,2})[日号]/, (m, today) => {
     const [y, mo] = today.split("-").map(Number);
     return mo === 1 ? makeDate(y - 1, 12, +m[1]) : makeDate(y, mo - 1, +m[1]);
@@ -72,6 +77,7 @@ const RULES: Rule[] = [
   [new RegExp(`昨[天日]${PERIOD}|昨(?:${EARLY_LATE}|(?=[早晚][餐饭点]))`), (_, today) => addDays(today, -1)],
   [new RegExp(`今[天日]${PERIOD}|今(?:${EARLY_LATE}|(?=[早晚][餐饭点]))|刚刚|刚才`), (_, today) => today],
   [/(\d{1,2}|[一两二三四五六七八九十])天前/, (m, today) => addDays(today, -(CN_NUM[m[1]] ?? +m[1]))],
+  [/(\d{1,2}|[一两二三四五六七八九十])个?(?:周|星期|礼拜)(?:以?前)/, (m, today) => addDays(today, -7 * (CN_NUM[m[1]] ?? +m[1]))],
   [/上(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/, (m, today) =>
     addDays(today, -weekday(today) - 7 + WEEK[m[1]])],
   [/[本这](?:个)?(?:周|星期|礼拜)([一二三四五六日天])/, (m, today) =>
@@ -81,7 +87,7 @@ const RULES: Rule[] = [
     addDays(today, -((weekday(today) - WEEK[m[1]] + 7) % 7))],
 ];
 
-const VAGUE = /明天|后天|明晚|下周|下个?月|上周|上星期|上礼拜|上个?月|月初|月底|周末|前几天|那天|去年|前年|前阵子|国庆|中秋|春节|元旦/;
+const VAGUE = /个半?月前|半个?月前|明天|后天|明晚|下周|下个?月|上周|上星期|上礼拜|上个?月|月初|月底|周末|前几天|那天|去年|前年|前阵子|国庆|中秋|春节|元旦/;
 
 export function extractDate(text: string, today: string): DateResult {
   let rest = text;
