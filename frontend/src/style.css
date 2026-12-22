@@ -97,6 +97,9 @@ summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .card, .check-box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
 .card h2 { margin-top: 0; }
 .check-box p { margin: 0 0 6px; font-weight: 600; }
+.insights { margin-top: 16px; }
+.insights li { padding: 4px 0 4px 14px; border-left: 3px solid var(--accent); margin-bottom: 8px; }
+.insights .hint { margin: 0; }
 .answer { margin-top: 14px; }
 .answer .row { margin: 0; }
 .answer .headline { display: block; font-size: 1.35rem; margin: 4px 0 8px; overflow-wrap: anywhere; }

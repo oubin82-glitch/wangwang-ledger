@@ -1,5 +1,6 @@
 import type { ECharts } from "echarts/core";
 import { daysBetween, isValidDate } from "../parser/date";
+import { buildInsights, type Insights } from "../stats/insights";
 import { byCategory, inRange, PRESETS, presetRange, totals, trend, type Preset, type Range } from "../stats/summary";
 import type { TxType } from "../types";
 import { today, type App } from "./app";
@@ -21,6 +22,31 @@ export function disposeCharts(): void {
 function tabs<T extends string>(label: string, options: readonly T[], current: T, pick: (value: T) => void): HTMLElement {
   return h("div", { class: "tabs", role: "group", "aria-label": label }, options.map((option) =>
     h("button", { type: "button", "aria-pressed": String(option === current), onclick: () => pick(option) }, option)));
+}
+
+const shortDates = (r: Range) => (r.from === r.to ? r.from : `${r.from} 至 ${r.to}`);
+
+/** 把结论写成句子，并写明对比的日期 */
+function insightCard(found: Insights, type: TxType, preset: Preset | "自定义"): HTMLElement | null {
+  const { comparison, currentCents, previousCents, driver } = found;
+  const before = { 本月: "上月同期", 上月: "前一个月", 近30天: "再往前 30 天", 今年: "去年同期", 全部: "", 自定义: "前一段同样天数" }[preset];
+  const lines: string[] = [];
+  if (found.reason) lines.push(found.reason);
+  else if (comparison) {
+    const diff = currentCents - previousCents;
+    const rate = previousCents ? `（${diff > 0 ? "+" : "−"}${Math.abs((diff / previousCents) * 100).toFixed(1)}%）` : "";
+    lines.push(diff === 0 ? `${type}和${before}一样，都是 ${money(currentCents)} 元`
+      : `${type}比${before}${diff > 0 ? "多" : "少"} ${money(Math.abs(diff))} 元${rate}`);
+    if (driver) lines.push(`变化最大的是${driver.category}，${driver.diffCents > 0 ? "多" : "少"}了 ${money(Math.abs(driver.diffCents))} 元`);
+  }
+  for (const { entry, medianCents, times } of found.unusual) {
+    lines.push(`${entry.date} 的“${entry.note || entry.category}”${money(entry.amountCents)} 元，` +
+      `约是平时${entry.category}单笔（${money(medianCents)} 元）的 ${times.toFixed(1)} 倍`);
+  }
+  if (!lines.length) return null;
+  return h("div", { class: "card insights" }, h("h2", {}, "结论"), h("ul", {}, lines.map((line) => h("li", {}, line))),
+    comparison && !found.reason && h("p", { class: "hint" },
+      `对比：${shortDates(comparison.current)}，${before} ${shortDates(comparison.previous)}${comparison.partial ? "。本期还没过完，只比到今天" : ""}`));
 }
 
 export async function renderDashboard(app: App): Promise<HTMLElement> {
@@ -54,6 +80,7 @@ export async function renderDashboard(app: App): Promise<HTMLElement> {
         h("div", {}, h("span", {}, "收入"), h("strong", {}, money(sum.income))),
         h("div", {}, h("span", {}, "结余"), h("strong", {}, money(sum.balance)))),
       tabs("收支类型", ["支出", "收入"] as const, state.type, (type) => set({ type })),
+      insightCard(buildInsights(app.entries, state.preset, range, state.type, today()), state.type, state.preset) ?? "",
       ...(categories.length ? [
         h("h2", {}, `${state.type}分类占比`),
         h("ul", { class: `bars ${state.type === "收入" ? "is-income" : ""}` }, categories.map((c) => h("li", {},
