@@ -1,3 +1,4 @@
+import { recall, type CategoryRule } from "../memory";
 import { daysBetween } from "../parser/date";
 import type { Entry } from "../types";
 import { parseAlipay } from "./alipay";
@@ -44,10 +45,16 @@ export type PreviewKind = "新增" | "重复" | "疑似重复" | "异常" | "跳
 export interface PreviewRow extends BillRow {
   kind: PreviewKind;
   selected: boolean;
+  /** 分类来自用户以前的修改 */
+  remembered: boolean;
 }
 
 /** 和已有账单比对。只标记，不删除任何东西。 */
-export function buildPreview(rows: BillRow[], existing: Entry[]): PreviewRow[] {
+export function buildPreview(bill: BillRow[], existing: Entry[], memory: CategoryRule[] = []): PreviewRow[] {
+  const rows = bill.map((row) => {
+    const category = recall(memory, `${row.merchant} ${row.note}`, row.type);
+    return { ...row, category: category ?? row.category, remembered: category !== null };
+  });
   const known = new Set(existing.map((e) => e.transactionId).filter(Boolean));
   const manual = existing.filter((e) => e.source !== "导入");
   const usedManual = new Set<string>();
@@ -78,7 +85,7 @@ export function buildPreview(rows: BillRow[], existing: Entry[]): PreviewRow[] {
 export function toEntries(rows: PreviewRow[], now: number, newId: () => string): Entry[] {
   return rows.filter((row) => row.selected && row.kind !== "跳过" && row.kind !== "重复").map((row) => ({
     id: newId(), amountCents: row.amountCents, type: row.type, category: row.category, date: row.date,
-    note: row.note, source: "导入", parser: "无", transactionId: row.transactionId,
+    note: row.note, merchant: row.merchant, source: "导入", parser: "无", transactionId: row.transactionId,
     counted: true, edited: false, createdAt: now, updatedAt: now,
   }));
 }

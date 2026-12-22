@@ -4,31 +4,48 @@ import { DEMO_EXAMPLES, demoFallback, EXAMPLES } from "../demo/data";
 import { parseText } from "../parser";
 import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
-import { today, type App } from "./app";
+import { remember, today, type App } from "./app";
 import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
 import { entryList } from "./list";
 
 interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
 
-async function save(app: App, drafts: FormDraft[], info: SaveInfo, onUndo?: () => void): Promise<void> {
+/** 用户在确认卡片里改了或补了分类，就记下来 */
+async function learnFrom(app: App, shown: Draft[], saved: FormDraft[]): Promise<string[]> {
+  if (shown.length !== saved.length) return []; // 删掉了其中一笔，对不上号就不猜
+  const learned: string[] = [];
+  for (const [i, d] of saved.entries()) {
+    if (d.category === shown[i].category) continue;
+    const keyword = await remember(app, d.note, d.type, d.category!);
+    if (keyword) learned.push(`“${keyword}”记为${d.category}`);
+  }
+  return learned;
+}
+
+async function save(
+  app: App, drafts: FormDraft[], info: SaveInfo, shown: Draft[] = drafts, onUndo?: () => void,
+): Promise<void> {
   const now = Date.now();
   const entries: Entry[] = drafts.map((d, i) => ({
     id: crypto.randomUUID(), amountCents: d.amountCents!, type: d.type, category: d.category!, date: d.date,
     note: d.note, source: info.source, parser: info.parser, rawText: info.rawText, counted: true,
     inputMs: now - info.startedAt, edited: info.edited, createdAt: now + i, updatedAt: now,
   }));
+  const rulesBefore = app.rules;
   await app.ledger.put(entries);
+  const learned = await learnFrom(app, shown, drafts);
   await app.reload();
   // 请浏览器不要在空间不足时清掉账单
   if (app.ledger.mode === "mine") void navigator.storage?.persist?.();
 
   const first = entries[0];
   const label = entries.length > 1 ? `已记 ${entries.length} 笔` : `已记 ${first.category} ${money(first.amountCents)} 元`;
-  toast(label, {
+  toast(learned.length ? `${label}。以后${learned.join("，")}` : label, {
     label: "撤销",
     run: async () => {
       await app.ledger.remove(entries.map((e) => e.id));
+      if (learned.length) await app.ledger.setRules(rulesBefore);
       await app.reload();
       onUndo?.();
     },
@@ -71,12 +88,13 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     const begin = startedAt || Date.now();
     try {
       const fallback = demo ? demoFallback : getAccessCode() ? askModel : null;
-      const outcome = await parseText(text, today(), fallback);
+      const outcome = await parseText(text, today(), fallback, app.rules);
       let drafts: FormDraft[] | null = outcome.drafts;
       let edited = false;
+      let shown: Draft[] = outcome.drafts;
 
       if (outcome.confirm.length || !outcome.drafts.length) {
-        const shown: Draft[] = outcome.drafts.length ? outcome.drafts
+        shown = outcome.drafts.length ? outcome.drafts
           : [{ amountCents: null, type: "支出", category: null, date: today(), note: text.slice(0, 100) }];
         drafts = await openForm({
           title: "核对一下", drafts: shown, reasons: outcome.confirm,
@@ -88,7 +106,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
       unsent[mode] = "";
       input.value = "";
       startedAt = 0;
-      await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, () => restore(text));
+      await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, shown, () => restore(text));
       document.querySelector<HTMLTextAreaElement>("#quick-input")?.focus();
     } catch (error) {
       toast(`没有保存成功：${error instanceof Error ? error.message : "未知错误"}`);

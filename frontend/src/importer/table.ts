@@ -13,6 +13,8 @@ export interface BillRow {
   type: TxType;
   category: Category;
   note: string;
+  /** 分类记忆用的名字：优先商户，没有就用说明或交易分类 */
+  merchant: string;
   /** 正常：默认导入；待定：由用户决定；跳过：不应导入（如交易关闭） */
   status: "正常" | "待定" | "跳过";
   reason?: string;

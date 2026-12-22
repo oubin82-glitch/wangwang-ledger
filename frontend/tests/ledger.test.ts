@@ -83,7 +83,7 @@ describe("使用统计", () => {
 describe("备份", () => {
   it("导出再读回，内容一致", () => {
     const list = [entry(), entry({ transactionId: "wechat:1" })];
-    expect(parseBackup(toBackupJson(list, 1))).toEqual(list);
+    expect(parseBackup(toBackupJson(list, [], 1))).toEqual({ entries: list, rules: [] });
   });
   it.each([
     ["不是 JSON", "xx"], ["别的应用", '{"app":"other","version":1,"entries":[]}'],

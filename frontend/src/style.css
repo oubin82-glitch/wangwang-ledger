@@ -62,6 +62,11 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(
 .entries li + li, .preview li + li { border-top: 1px solid var(--line); }
 .entries li button, .preview label { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; border: 0; border-radius: 0; background: none; }
 .entries li button:hover { background: var(--accent-soft); }
+.preview li { display: flex; align-items: center; }
+.preview li > label { flex: 1; min-width: 0; }
+.preview li > select { flex: none; width: 84px; margin-right: 10px; padding: 6px; }
+.rules { max-height: 320px; overflow: auto; }
+.rules li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .tag { flex: none; font-size: .8rem; padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
 .note { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .note small { display: block; color: var(--muted); font-size: .8rem; }

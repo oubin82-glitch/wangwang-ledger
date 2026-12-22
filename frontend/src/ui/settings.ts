@@ -1,5 +1,6 @@
 import { checkAccess, getAccessCode, setAccessCode } from "../api";
 import { mergeBackup, parseBackup, toBackupJson, toCsv } from "../db/backup";
+import { forget, mergeRules } from "../memory";
 import { usageStats } from "../stats/usage";
 import { today, type App } from "./app";
 import { download, h, toast } from "./dom";
@@ -15,7 +16,21 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
   const csv = h("button", { type: "button", onclick: () =>
     download(`wangwang-${demo ? "demo-" : ""}${today()}.csv`, toCsv(app.entries), "text/csv;charset=utf-8") }, "导出 CSV");
 
-  if (demo) return h("section", {}, h("h1", {}, "设置"), mode, h("div", { class: "card" }, h("h2", {}, "导出"), csv));
+  const memory = h("div", { class: "card" }, h("h2", {}, "分类记忆"),
+    h("p", { class: "hint" }, app.rules.length
+      ? `这些说法和商户会自动用你选过的分类，共 ${app.rules.length} 条。删除后恢复默认判断，不影响已有账单。`
+      : "还没有记住任何分类。改一次某笔账的分类，以后相同的说法或商户就会自动用新分类。"),
+    app.rules.length ? h("ul", { class: "rules" }, app.rules.map((rule) => h("li", {},
+      h("span", { class: "note" }, rule.keyword, rule.type === "收入" && h("small", {}, "收入")),
+      h("span", { class: "tag" }, rule.category),
+      h("button", { type: "button", class: "link", "aria-label": `删除“${rule.keyword}”的分类记忆`, onclick: async () => {
+        const before = app.rules;
+        await app.ledger.setRules(forget(before, rule));
+        await app.reload();
+        toast(`已删除“${rule.keyword}”`, { label: "撤销", run: async () => { await app.ledger.setRules(before); await app.reload(); } });
+      } }, "删除")))) : null);
+
+  if (demo) return h("section", {}, h("h1", {}, "设置"), mode, memory, h("div", { class: "card" }, h("h2", {}, "导出"), csv));
 
   const code = h("input", { type: "password", autocomplete: "off", placeholder: "backend/.env 里的 ACCESS_CODE", value: getAccessCode() });
   const codeState = h("p", { class: "hint", role: "status" }, getAccessCode() ? "已保存口令" : "未填写，只使用本地规则");
@@ -36,8 +51,10 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
     const file = restore.files?.[0];
     if (!file) return;
     try {
-      const { toWrite, skipped } = mergeBackup(app.entries, parseBackup(await file.text()));
+      const backup = parseBackup(await file.text());
+      const { toWrite, skipped } = mergeBackup(app.entries, backup.entries);
       await app.ledger.put(toWrite);
+      await app.ledger.setRules(mergeRules(app.rules, backup.rules));
       await app.reload();
       toast(`已恢复 ${toWrite.length} 笔，跳过已有的 ${skipped} 笔`);
     } catch (error) {
@@ -61,11 +78,12 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       h("p", { class: "hint" }, lastBackup ? `上次备份：${new Date(lastBackup).toLocaleDateString("zh-CN")}` : "还没有备份过"),
       h("div", { class: "actions" },
         h("button", { type: "button", class: "primary", onclick: async () => {
-          download(`wangwang-backup-${today()}.json`, toBackupJson(app.entries, Date.now()), "application/json");
+          download(`wangwang-backup-${today()}.json`, toBackupJson(app.entries, app.rules, Date.now()), "application/json");
           await app.ledger.setMeta("lastBackupAt", Date.now());
           await app.reload();
         } }, "导出备份"),
         h("label", { class: "file small", for: "backup-file" }, "恢复备份", restore), csv)),
+    memory,
     h("div", { class: "card" }, h("h2", {}, "大模型解析"),
       h("p", {}, "填写访问口令后，规则看不懂的句子会发送给智谱大模型解析。请不要输入银行卡号、身份证号等信息。"),
       h("div", { class: "actions" }, code, h("button", { type: "button", onclick: saveCode }, "保存")), codeState),

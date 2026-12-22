@@ -51,6 +51,7 @@ export function parseAlipay(rows: Cell[][]): Bill {
       type: direction === "收入" || isRefund(r) ? "收入" : "支出",
       category: CATEGORY_MAP[kind] ?? (guessed.length === 1 ? guessed[0] : "其他"),
       note: [description || kind, text(r["备注"])].filter(Boolean).join(" "),
+      merchant: description || kind,
       status: "正常",
     };
 

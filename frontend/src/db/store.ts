@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import type { CategoryRule } from "../memory";
 import type { Entry } from "../types";
 
 interface LedgerSchema extends DBSchema {
@@ -49,6 +50,14 @@ export class Ledger {
 
   async setMeta(key: string, value: unknown): Promise<void> {
     await this.db.put("meta", value, key);
+  }
+
+  async getRules(): Promise<CategoryRule[]> {
+    return (await this.getMeta<CategoryRule[]>("categoryRules")) ?? [];
+  }
+
+  async setRules(rules: CategoryRule[]): Promise<void> {
+    await this.setMeta("categoryRules", rules);
   }
 
   close(): void {

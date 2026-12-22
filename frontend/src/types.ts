@@ -30,6 +30,8 @@ export interface Entry {
   rawText?: string;
   /** 微信 / 支付宝交易单号，带平台前缀，用于导入去重 */
   transactionId?: string;
+  /** 导入账单里的商户名，用于分类记忆 */
+  merchant?: string;
   /** 是否计入收支 */
   counted: boolean;
   /** 从开始输入到入库的毫秒数，导入的账单没有 */

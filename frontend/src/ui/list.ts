@@ -1,5 +1,6 @@
+import { memoryText, similarEntries } from "../memory";
 import { CATEGORIES, type Entry } from "../types";
-import type { App } from "./app";
+import { remember, type App } from "./app";
 import { h, money, select, toast } from "./dom";
 import { openForm } from "./form";
 
@@ -16,9 +17,24 @@ async function edit(app: App, entry: Entry): Promise<void> {
   const next = result[0];
   const changed = (["amountCents", "type", "category", "date", "note"] as const).some((key) => next[key] !== entry[key]);
   if (!changed && next.counted === entry.counted) return;
-  await app.ledger.put([{ ...entry, ...next, edited: entry.edited || changed, updatedAt: Date.now() } as Entry]);
+  const saved = { ...entry, ...next, edited: entry.edited || changed, updatedAt: Date.now() } as Entry;
+  await app.ledger.put([saved]);
+  const keyword = saved.category === entry.category ? null
+    : await remember(app, memoryText(saved), saved.type, saved.category);
   await app.reload();
-  toast("已保存");
+  if (!keyword) { toast("已保存"); return; }
+
+  const message = `已保存。以后“${keyword}”记为${saved.category}`;
+  const others = similarEntries(app.entries, saved, entry.category, keyword);
+  if (!others.length) { toast(message); return; }
+  toast(message, {
+    label: `另外 ${others.length} 笔也改`,
+    run: async () => {
+      await app.ledger.put(others.map((e) => ({ ...e, category: saved.category, edited: true, updatedAt: Date.now() })));
+      await app.reload();
+      toast(`又改了 ${others.length} 笔`, { label: "撤销", run: async () => { await app.ledger.put(others); await app.reload(); } });
+    },
+  }, 8000);
 }
 
 /** 按日期分组的账单列表，首页和账单页共用 */

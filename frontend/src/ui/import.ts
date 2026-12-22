@@ -1,6 +1,7 @@
 import { buildPreview, readBill, toEntries, type Bill, type PreviewKind, type PreviewRow } from "../importer";
-import type { App } from "./app";
-import { h, money, toast } from "./dom";
+import { CATEGORIES, type Category } from "../types";
+import { remember, type App } from "./app";
+import { h, money, select, toast } from "./dom";
 
 const HELP: Record<PreviewKind, string> = {
   新增: "默认导入，不想要的可以取消勾选",
@@ -25,15 +26,36 @@ export async function renderImport(app: App): Promise<HTMLElement> {
   const body = h("div", {});
 
   function showPreview(bill: Bill, rows: PreviewRow[]): void {
+    const pickers = new Map<PreviewRow, HTMLSelectElement>();
+    const changed = new Set<PreviewRow>();
+    /** 改一笔，同一商户、同方向的一起改 */
+    const setCategory = (row: PreviewRow, category: Category) => {
+      changed.add(row);
+      for (const [other, picker] of pickers) {
+        if (other.merchant !== row.merchant || other.type !== row.type) continue;
+        other.category = category;
+        picker.value = category;
+      }
+    };
+    const categoryPicker = (row: PreviewRow) => {
+      const picker = select(CATEGORIES, row.category, {
+        "aria-label": `${row.note}的分类`, onchange: () => setCategory(row, picker.value as Category),
+      });
+      pickers.set(row, picker);
+      return picker;
+    };
     const button = h("button", { type: "button", class: "primary big", onclick: async () => {
       button.disabled = true;
       try {
         const entries = toEntries(rows, Date.now(), () => crypto.randomUUID());
+        const rulesBefore = app.rules;
         await app.ledger.put(entries);
+        for (const row of changed) await remember(app, row.merchant, row.type, row.category);
         body.replaceChildren();
         await app.reload();
         toast(`已导入 ${entries.length} 笔`, { label: "撤销", run: async () => {
           await app.ledger.remove(entries.map((e) => e.id));
+          if (changed.size) await app.ledger.setRules(rulesBefore);
           await app.reload();
         } });
       } catch {
@@ -48,8 +70,11 @@ export async function renderImport(app: App): Promise<HTMLElement> {
     };
     count();
 
+    const unsorted = rows.filter((r) => r.kind === "新增" && r.category === "其他").length;
     body.replaceChildren(
       h("h2", {}, `${bill.platform}账单`), totalsCheck(bill),
+      unsorted ? h("p", { class: "notice" },
+        `有 ${unsorted} 笔新增账单分在“其他”。可以直接改分类：同一商户的会一起改，导入后会记住，下次自动用。`) : "",
       h("div", { class: "tiles" }, ORDER.map((kind) =>
         h("div", {}, h("span", {}, kind), h("strong", {}, String(rows.filter((r) => r.kind === kind).length))))),
       ...ORDER.map((kind) => {
@@ -62,9 +87,9 @@ export async function renderImport(app: App): Promise<HTMLElement> {
               r.selected = (event.target as HTMLInputElement).checked;
               count();
             } }),
-            h("span", { class: "tag" }, r.category),
-            h("span", { class: "note" }, r.note, h("small", {}, [r.date, r.reason].filter(Boolean).join(" · "))),
-            h("span", { class: r.type === "收入" ? "amount income" : "amount" }, `${r.type === "收入" ? "+" : "−"}${money(r.amountCents)}`))))));
+            fixed && h("span", { class: "tag" }, r.category),
+            h("span", { class: "note" }, r.note, h("small", {}, [r.date, r.remembered && "按你的分类记忆", r.reason].filter(Boolean).join(" · "))),
+            h("span", { class: r.type === "收入" ? "amount income" : "amount" }, `${r.type === "收入" ? "+" : "−"}${money(r.amountCents)}`)), !fixed && categoryPicker(r)))));
       }),
       h("div", { class: "sticky" }, button));
   }
@@ -75,7 +100,7 @@ export async function renderImport(app: App): Promise<HTMLElement> {
     body.replaceChildren(h("p", { class: "empty" }, "正在读取…"));
     try {
       const bill = await readBill(file);
-      showPreview(bill, buildPreview(bill.rows, app.entries));
+      showPreview(bill, buildPreview(bill.rows, app.entries, app.rules));
     } catch (error) {
       body.replaceChildren(h("p", { class: "notice" }, error instanceof Error ? error.message : "文件读取失败"));
     }

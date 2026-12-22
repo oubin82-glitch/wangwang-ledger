@@ -37,6 +37,7 @@ async function openLedger(mode: Mode): Promise<Ledger> {
   if (mode === "demo" && (await ledger.getMeta("seededOn")) !== today()) {
     await ledger.remove((await ledger.all()).map((e) => e.id));
     await ledger.put(demoEntries(today(), Date.now()));
+    await ledger.setRules([]);
     await ledger.setMeta("seededOn", today());
   }
   return ledger;
@@ -65,8 +66,10 @@ async function start(): Promise<void> {
   const app: App = {
     ledger,
     entries: await ledger.all(),
+    rules: await ledger.getRules(),
     async reload() {
       app.entries = await app.ledger.all();
+      app.rules = await app.ledger.getRules();
       await render(app);
     },
     async switchMode(mode) {

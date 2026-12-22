@@ -50,6 +50,7 @@ export function parseWechat(rows: Cell[][]): Bill {
       // 类型为“其他”的多是平台小额返现，商户名没有参考价值，备注更有用
       category: kind !== "其他" && guessed.length === 1 ? guessed[0] : "其他",
       note: (kind === "其他" && remark ? remark : description || remark || kind).slice(0, 60),
+      merchant: (kind === "其他" && remark ? remark : text(r["交易对方"]) || description || remark || kind).slice(0, 60),
       status: "正常",
     };
 
@@ -69,7 +70,7 @@ export function parseWechat(rows: Cell[][]): Bill {
     if (fee && toCents(fee[1]) > 0) {
       result.push({
         ...row, transactionId: `${row.transactionId}#fee`, amountCents: toCents(fee[1]),
-        type: "支出", category: "其他", note: `${kind}手续费`, status: "待定", reason: "手续费，写在备注里",
+        type: "支出", category: "其他", note: `${kind}手续费`, merchant: `${kind}手续费`, status: "待定", reason: "手续费，写在备注里",
       });
     }
   }

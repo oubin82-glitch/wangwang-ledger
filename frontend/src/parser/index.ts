@@ -1,3 +1,4 @@
+import { applyMemory, type CategoryRule } from "../memory";
 import type { Draft, ParserName } from "../types";
 import { hasAnyNumber } from "./amount";
 import { confirmReasons } from "./confirm";
@@ -15,9 +16,19 @@ export interface ParseOutcome {
 /** 规则没把握时调用的下一级解析：真实模式是大模型，演示模式是预设结果 */
 export type Fallback = (text: string, today: string) => Promise<{ drafts: Draft[]; parser: ParserName }>;
 
-/** 混合解析的主流程：规则 → 大模型 → 手动补全 */
-export async function parseText(text: string, today: string, fallback: Fallback | null): Promise<ParseOutcome> {
+/** 规则只差分类时，记忆能补上，就不用再问大模型 */
+const CATEGORY_REASONS = ["没有识别出分类", "同时像几种分类"];
+
+/** 混合解析的主流程：规则（加上分类记忆）→ 大模型 → 手动补全 */
+export async function parseText(
+  text: string, today: string, fallback: Fallback | null, memory: CategoryRule[] = [],
+): Promise<ParseOutcome> {
   const rules = parseByRules(text, today);
+  rules.drafts = applyMemory(rules.drafts, memory, text);
+  if (rules.drafts.length && rules.drafts.every((d) => d.category)) {
+    rules.reasons = rules.reasons.filter((r) => !CATEGORY_REASONS.includes(r));
+    rules.confident = rules.reasons.length === 0;
+  }
   const finish = (drafts: Draft[], parser: ParserName, message?: string): ParseOutcome => ({
     drafts, parser, message, confirm: confirmReasons(drafts, text, today, parser),
   });
@@ -29,7 +40,7 @@ export async function parseText(text: string, today: string, fallback: Fallback 
   if (fallback) {
     try {
       const result = await fallback(text, today);
-      return finish(result.drafts, result.parser);
+      return finish(applyMemory(result.drafts, memory, text), result.parser);
     } catch (error) {
       message = `${error instanceof Error ? error.message : "解析失败"}，请核对后手动保存`;
     }

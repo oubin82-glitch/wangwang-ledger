@@ -1,11 +1,12 @@
+import { isRule, type CategoryRule } from "../memory";
 import { isValidDate } from "../parser/date";
 import { isCategory, type Entry } from "../types";
 
 export const BACKUP_REMIND_DAYS = 14;
 const DAY = 86400000;
 
-export function toBackupJson(entries: Entry[], now: number): string {
-  return JSON.stringify({ app: "wangwang-ledger", version: 1, exportedAt: now, entries }, null, 2);
+export function toBackupJson(entries: Entry[], categoryRules: CategoryRule[], now: number): string {
+  return JSON.stringify({ app: "wangwang-ledger", version: 1, exportedAt: now, entries, categoryRules }, null, 2);
 }
 
 function isEntry(value: unknown): value is Entry {
@@ -21,13 +22,14 @@ function isEntry(value: unknown): value is Entry {
     ["一句话", "手动", "导入"].includes(e.source) &&
     typeof e.counted === "boolean" &&
     Number.isFinite(e.createdAt) && Number.isFinite(e.updatedAt) &&
-    (e.transactionId === undefined || typeof e.transactionId === "string"),
+    (e.transactionId === undefined || typeof e.transactionId === "string") &&
+    (e.merchant === undefined || typeof e.merchant === "string"),
   );
 }
 
 /** 读取备份。文件有问题就整份拒绝，不做部分恢复。 */
-export function parseBackup(text: string): Entry[] {
-  let data: { app?: string; version?: number; entries?: unknown[] };
+export function parseBackup(text: string): { entries: Entry[]; rules: CategoryRule[] } {
+  let data: { app?: string; version?: number; entries?: unknown[]; categoryRules?: unknown };
   try {
     data = JSON.parse(text);
   } catch {
@@ -38,7 +40,9 @@ export function parseBackup(text: string): Entry[] {
   }
   const bad = data.entries.findIndex((entry) => !isEntry(entry));
   if (bad >= 0) throw new Error(`第 ${bad + 1} 条账单的内容不完整，没有恢复任何数据`);
-  return data.entries as Entry[];
+  const rules = data.categoryRules ?? []; // 旧备份里没有分类记忆
+  if (!Array.isArray(rules) || !rules.every(isRule)) throw new Error("分类记忆的内容不完整，没有恢复任何数据");
+  return { entries: data.entries as Entry[], rules };
 }
 
 /** 合并备份：同一笔以最后修改的为准，不会删除现有账单 */
