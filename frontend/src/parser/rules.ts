@@ -1,0 +1,112 @@
+import type { Draft } from "../types";
+import { findAmounts } from "./amount";
+import { detectType, matchCategories } from "./category";
+import { extractDate } from "./date";
+
+export interface RuleResult {
+  drafts: Draft[];
+  /** true 表示规则有把握，不需要再问大模型 */
+  confident: boolean;
+  /** 没把握的原因，便于调试和讲解 */
+  reasons: string[];
+}
+
+/** 出现这些说法时，句子里的数字不一定就是“我花的钱”，规则不逞强 */
+const COMPLEX =
+  /总共|一共|总计|合计|均摊|平摊|平分|人均|每人|一人|各付|退款|退了|退回|退给|报销|借|还款|还钱|还了|押金|打折|优惠|原价|找零|代付|垫付|帮.{0,6}(?:付|买|带)|不是|没买|取消|转账|转给|预算|打算|想买|如果|多少/;
+const PEOPLE = /(?:\d+|[一二两三四五六七八九十]+)\s*个?人|[俩仨]/;
+
+/** 按标点断句，但不切开 1,200 里的逗号 */
+function splitClauses(text: string): string[] {
+  return text
+    .split(/(?<!\d)[,，]|[,，](?!\d{3}(?!\d))|[。；;、\n]|然后|还有/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** 没有金额的分句并到后一句：“昨天和同事吃饭，AA 80” */
+function mergeClauses(clauses: string[]): { parts: string[]; leftover: string } {
+  const parts: string[] = [];
+  let pending = "";
+  for (const clause of clauses) {
+    const joined = pending ? `${pending} ${clause}` : clause;
+    if (findAmounts(extractDate(joined, "2000-01-01").rest).length) {
+      parts.push(joined);
+      pending = "";
+    } else {
+      pending = joined;
+    }
+  }
+  return { parts, leftover: pending };
+}
+
+/** “早餐8块打车25”没有标点时，在每个金额后面切开 */
+function splitByAmount(part: string): string[] {
+  const amounts = findAmounts(part);
+  if (amounts.length <= 1) return [part];
+  const pieces: string[] = [];
+  let from = 0;
+  for (const amount of amounts) {
+    pieces.push(part.slice(from, amount.end).trim());
+    from = amount.end;
+  }
+  const tail = part.slice(from).trim();
+  if (tail) pieces[pieces.length - 1] += ` ${tail}`;
+  return pieces;
+}
+
+function cleanNote(text: string): string {
+  return text
+    .replace(/花了|用了|花费|付了|\bAA\b|AA制?/gi, " ")
+    .replace(/[，,。；;、：:]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function parseByRules(text: string, today: string): RuleResult {
+  const reasons = new Set<string>();
+  const drafts: Draft[] = [];
+
+  if (COMPLEX.test(text)) reasons.add("包含均摊、退款等复杂说法");
+  if (/AA/i.test(text) && PEOPLE.test(text)) reasons.add("AA 且提到人数，可能需要做除法");
+
+  const { parts, leftover } = mergeClauses(splitClauses(text));
+  if (leftover) {
+    if (parts.length) reasons.add("有一部分内容没找到金额");
+    else parts.push(leftover);
+  }
+
+  let carriedDate: string | null = null; // “昨天早餐 8 块，打车 25”两笔都算昨天
+  for (const part of parts) {
+    const { date, uncertain, rest } = extractDate(part, today);
+    if (uncertain) reasons.add("日期不明确");
+    carriedDate = date ?? carriedDate;
+
+    for (const piece of splitByAmount(rest)) {
+      const amounts = findAmounts(piece);
+      const amount = amounts.length === 1 ? amounts[0] : null;
+      const words = amount ? `${piece.slice(0, amount.start)} ${piece.slice(amount.end)}` : piece;
+      const categories = matchCategories(words);
+      const category = categories.length === 1 ? categories[0] : null;
+      const type = detectType(words, category);
+
+      if (!amount) reasons.add("没找到金额");
+      if (categories.length === 0) reasons.add("没有识别出分类");
+      if (categories.length > 1) reasons.add("同时像几种分类");
+      if (type === null) reasons.add("分不清收入还是支出");
+
+      // 既没有金额也不像消费，就当作无关内容，不产生草稿
+      if (!amount && categories.length === 0) continue;
+      drafts.push({
+        amountCents: amount?.cents ?? null,
+        type: type ?? "支出",
+        category,
+        date: carriedDate ?? today,
+        note: cleanNote(words),
+      });
+    }
+  }
+
+  if (!drafts.length) reasons.add("看起来不是一笔账");
+  return { drafts, confident: reasons.size === 0, reasons: [...reasons] };
+}

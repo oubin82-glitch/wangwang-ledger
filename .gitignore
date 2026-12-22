@@ -1,0 +1,28 @@
+# 密钥与本地状态
+.env
+.env.*
+backend/usage.json
+
+# 依赖与构建产物
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+dist/
+dev-dist/
+*.tsbuildinfo
+
+# 真实账单与备份，绝不入库
+*.xlsx
+*.xls
+*.csv
+*支付宝*
+*微信支付*
+wangwang-backup-*.json
+
+# 评测缓存（含模型原始返回）
+eval/results/cache.json
+
+.vscode/
+.claude/
+*.log
