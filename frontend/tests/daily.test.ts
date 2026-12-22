@@ -65,6 +65,17 @@ describe("找账单和防丢失提醒", () => {
   });
 });
 
+describe("吃的喝的", () => {
+  it.each(["吃面18", "吃了碗面18", "吃碗面18", "吃了一碗面18块", "一碗面18", "面18", "吃了面18", "吃个面18", "吃刀削面18", "吃热干面18", "吃了个饭18", "喝了杯东西18"])(
+    "%s 第一次就认得", async (text) => expect(await summary(text)).toEqual({ got: "18餐饮", confirm: [] }));
+  it.each([["吃药20", "20医疗"], ["吃完去唱歌200", "200娱乐"], ["打车去吃20", "20交通"], ["买双吃饭筷子20", "20餐饮"]])("有别的线索时听别的：%s", async (text, want) =>
+    expect((await summary(text)).got).toBe(want));
+  it("以前改过分类的，仍然听你的", async () => {
+    const rules = [{ keyword: "刀削面", type: "支出" as const, category: "人情" as const, updatedAt: 1 }];
+    expect((await parseText("吃刀削面18", TODAY, null, rules)).drafts[0].category).toBe("人情");
+  });
+});
+
 describe("日期说法", () => {
   it.each([
     ["一周前理发30", "2026-12-15"], ["两周前体检500", "2026-12-08"], ["12/20买菜30", "2026-12-20"], ["12-20买菜30", "2026-12-20"],
