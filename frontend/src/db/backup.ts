@@ -1,0 +1,81 @@
+import { isValidDate } from "../parser/date";
+import { isCategory, type Entry } from "../types";
+
+export const BACKUP_REMIND_DAYS = 14;
+const DAY = 86400000;
+
+export function toBackupJson(entries: Entry[], now: number): string {
+  return JSON.stringify({ app: "wangwang-ledger", version: 1, exportedAt: now, entries }, null, 2);
+}
+
+function isEntry(value: unknown): value is Entry {
+  const e = value as Entry;
+  return Boolean(
+    e && typeof e === "object" &&
+    typeof e.id === "string" && e.id &&
+    Number.isSafeInteger(e.amountCents) && e.amountCents > 0 &&
+    (e.type === "支出" || e.type === "收入") &&
+    isCategory(e.category) &&
+    typeof e.date === "string" && isValidDate(e.date) &&
+    typeof e.note === "string" &&
+    ["一句话", "手动", "导入"].includes(e.source) &&
+    typeof e.counted === "boolean" &&
+    Number.isFinite(e.createdAt) && Number.isFinite(e.updatedAt) &&
+    (e.transactionId === undefined || typeof e.transactionId === "string"),
+  );
+}
+
+/** 读取备份。文件有问题就整份拒绝，不做部分恢复。 */
+export function parseBackup(text: string): Entry[] {
+  let data: { app?: string; version?: number; entries?: unknown[] };
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("这不是有效的 JSON 文件");
+  }
+  if (data?.app !== "wangwang-ledger" || data.version !== 1 || !Array.isArray(data.entries)) {
+    throw new Error("这不是旺旺记账本的备份文件");
+  }
+  const bad = data.entries.findIndex((entry) => !isEntry(entry));
+  if (bad >= 0) throw new Error(`第 ${bad + 1} 条账单的内容不完整，没有恢复任何数据`);
+  return data.entries as Entry[];
+}
+
+/** 合并备份：同一笔以最后修改的为准，不会删除现有账单 */
+export function mergeBackup(existing: Entry[], incoming: Entry[]): { toWrite: Entry[]; skipped: number } {
+  const byId = new Map(existing.map((e) => [e.id, e]));
+  const idByTransaction = new Map(existing.filter((e) => e.transactionId).map((e) => [e.transactionId, e.id]));
+  const toWrite: Entry[] = [];
+  for (const entry of incoming) {
+    const current = byId.get(entry.id);
+    const owner = entry.transactionId ? idByTransaction.get(entry.transactionId) : undefined;
+    const sameBillElsewhere = owner !== undefined && owner !== entry.id;
+    if (sameBillElsewhere || (current && current.updatedAt >= entry.updatedAt)) continue;
+    toWrite.push(entry);
+    byId.set(entry.id, entry);
+    if (entry.transactionId) idByTransaction.set(entry.transactionId, entry.id);
+  }
+  return { toWrite, skipped: incoming.length - toWrite.length };
+}
+
+/** 有账单，且超过 14 天没备份（从没备份过就从第一笔算起） */
+export function needsBackup(entries: Entry[], lastBackupAt: number | undefined, now: number): boolean {
+  if (!entries.length) return false;
+  const since = lastBackupAt ?? Math.min(...entries.map((e) => e.createdAt));
+  return now - since > BACKUP_REMIND_DAYS * DAY;
+}
+
+function csvCell(value: string): string {
+  // 以 = + - @ 开头的内容会被 Excel 当公式执行，前面加单引号
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+export function toCsv(entries: Entry[]): string {
+  const rows = entries.map((e) => [
+    e.date, e.type, e.category, (e.amountCents / 100).toFixed(2), e.note, e.source, e.counted ? "是" : "否",
+  ]);
+  const lines = [["日期", "收支", "分类", "金额", "备注", "录入方式", "计入收支"], ...rows];
+  // 开头的 BOM 让 Excel 按 UTF-8 打开，中文不乱码
+  return "\ufeff" + lines.map((row) => row.map(csvCell).join(",")).join("\r\n");
+}
