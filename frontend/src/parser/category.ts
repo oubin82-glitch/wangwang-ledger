@@ -1,5 +1,4 @@
-import type { Category, TxType } from "../types";
-import { RED_PACKET, redPacketType } from "./redpacket";
+import type { Category } from "../types";
 import { ENDINGS, STRONG, WEAK, type Words } from "./words";
 
 /** “打车去医院”“在酒店吃饭”里的地点，只说明在哪，不说明钱花在什么上 */
@@ -31,13 +30,4 @@ export function matchCategories(text: string): Category[] {
   if (strong.length) return strong;
   const endings = match(text, ENDINGS);
   return endings.length ? endings : match(text, WEAK);
-}
-
-const INCOME = /还我|给我\s*$|利息|收益|返现|捡到|中奖|退款|退货|抢红包|提成|稿费|卖二手|卖闲置|卖旧|卖废|工资|薪水|薪资|奖金|年终奖|收到|收入|进账|到账|赚了|赚到|卖了|卖掉|领了|抢到/;
-
-/** 返回收支方向；说不清时为 null（例如只说“红包 200”） */
-export function detectType(text: string, category: Category | null): TxType | null {
-  if (category === "人情" && RED_PACKET.test(text)) return redPacketType(text);
-  if (!INCOME.test(text)) return "支出";
-  return text.includes("送") ? null : "收入";
 }

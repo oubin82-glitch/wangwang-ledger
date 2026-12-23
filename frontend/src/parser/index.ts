@@ -28,6 +28,11 @@ export async function parseText(
 ): Promise<ParseOutcome> {
   const rules = parseByRules(text, today);
   rules.drafts = applyMemory(rules.drafts, memory, text);
+  // 分不清收支时先当支出。上次选的是收入，就按收入填好，不用每次重选
+  if (rules.drafts.length === 1 && !rules.drafts[0].category && rules.reasons.includes("分不清收入还是支出")) {
+    const income = applyMemory([{ ...rules.drafts[0], type: "收入" }], memory, text);
+    if (income[0].category) rules.drafts = income;
+  }
   // 规则只差分类时，记忆能补上，就不用再问大模型
   if (rules.drafts.length && rules.drafts.every((d) => d.category)) {
     rules.reasons = rules.reasons.filter((r) => !CATEGORY_REASONS.includes(r));

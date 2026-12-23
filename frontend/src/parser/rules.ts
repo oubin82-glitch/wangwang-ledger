@@ -1,7 +1,8 @@
 import type { Draft } from "../types";
 import { findAmounts } from "./amount";
-import { detectType, matchCategories } from "./category";
+import { matchCategories } from "./category";
 import { extractDate } from "./date";
+import { detectType } from "./flow";
 import { multiply, settle } from "./settle";
 
 export interface RuleResult {
@@ -108,9 +109,11 @@ export function parseByRules(text: string, today: string): RuleResult {
       const amounts = findAmounts(piece);
       const amount = amounts.length === 1 ? amounts[0] : null;
       const words = amount ? `${piece.slice(0, amount.start)} ${piece.slice(amount.end)}` : piece;
-      const categories = matchCategories(words);
+      const found = matchCategories(words);
+      const type = detectType(words, found);
+      // “工资”这一类说的是收入；“给保姆发工资”花在哪一类，让用户选
+      const categories = type === "支出" ? found.filter((c) => c !== "工资") : found;
       const category = categories.length === 1 ? categories[0] : null;
-      const type = detectType(words, category);
 
       if (!amount) reasons.add("没找到金额");
       if (categories.length === 0) reasons.add("没有识别出分类");
@@ -118,7 +121,7 @@ export function parseByRules(text: string, today: string): RuleResult {
       if (type === null) reasons.add("分不清收入还是支出");
 
       // 既没有金额也不像消费，就当作无关内容，不产生草稿
-      if (!amount && categories.length === 0) continue;
+      if (!amount && found.length === 0) continue;
       drafts.push({
         amountCents: amount?.cents ?? null,
         type: type ?? "支出",
