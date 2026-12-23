@@ -8,14 +8,14 @@ export const BACKUP_REMIND_DAYS = 7;
 export const BACKUP_REMIND_COUNT = 20;
 const DAY = 86400000;
 
-/** 预算和固定支出 */
-export interface Plan { budget: Budget | null; fixed: FixedBill[] }
+/** 账单以外要一起备份的内容：预算、固定支出、标了“没花钱”的日子 */
+export interface Plan { budget: Budget | null; fixed: FixedBill[]; noSpend: string[] }
 
 export function toBackupJson(
-  entries: Entry[], categoryRules: CategoryRule[], now: number, plan: Plan = { budget: null, fixed: [] },
+  entries: Entry[], categoryRules: CategoryRule[], now: number, plan: Plan = { budget: null, fixed: [], noSpend: [] },
 ): string {
   return JSON.stringify({
-    app: "wangwang-ledger", version: 1, exportedAt: now, entries, categoryRules, budget: plan.budget, fixedBills: plan.fixed,
+    app: "wangwang-ledger", version: 1, exportedAt: now, entries, categoryRules, budget: plan.budget, fixedBills: plan.fixed, noSpend: plan.noSpend,
   }, null, 2);
 }
 
@@ -39,7 +39,7 @@ function isEntry(value: unknown): value is Entry {
 
 /** 读取备份。文件有问题就整份拒绝，不做部分恢复。 */
 export function parseBackup(text: string): { entries: Entry[]; rules: CategoryRule[] } & Plan {
-  let data: { app?: string; version?: number; entries?: unknown[]; categoryRules?: unknown; budget?: unknown; fixedBills?: unknown };
+  let data: { app?: string; version?: number; entries?: unknown[]; categoryRules?: unknown; budget?: unknown; fixedBills?: unknown; noSpend?: unknown };
   try {
     data = JSON.parse(text);
   } catch {
@@ -57,7 +57,11 @@ export function parseBackup(text: string): { entries: Entry[]; rules: CategoryRu
   if (budget !== null && !isBudget(budget)) throw new Error("预算的内容不完整，没有恢复任何数据");
   const fixed = data.fixedBills ?? [];
   if (!Array.isArray(fixed) || !fixed.every(isFixedBill)) throw new Error("固定支出的内容不完整，没有恢复任何数据");
-  return { entries: data.entries as Entry[], rules, budget, fixed };
+  const noSpend = data.noSpend ?? [];
+  if (!Array.isArray(noSpend) || !noSpend.every((day) => typeof day === "string" && isValidDate(day))) {
+    throw new Error("没花钱的日子内容不完整，没有恢复任何数据");
+  }
+  return { entries: data.entries as Entry[], rules, budget, fixed, noSpend };
 }
 
 /** 合并备份：同一笔以最后修改的为准，不会删除现有账单 */

@@ -26,6 +26,21 @@ function weekday(date: string): number {
   return new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
 }
 
+const nearDay = (date: string, today: string): string | undefined => ["今天", "昨天", "前天"][daysBetween(date, today)];
+
+/** “12月20日”，不是今年的带上年份 */
+function monthDay(date: string, today: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return `${date.slice(0, 4) === today.slice(0, 4) ? "" : `${year}年`}${month}月${day}日`;
+}
+
+/** “昨天”“12月20日”，这些说法记账时也认得 */
+export const dayName = (date: string, today: string) => nearDay(date, today) ?? monthDay(date, today);
+
+/** 账单列表的标题：“昨天 12月22日 周二” */
+export const dayTitle = (date: string, today: string) =>
+  [nearDay(date, today), monthDay(date, today), `周${"一二三四五六日"[weekday(date) - 1]}`].filter(Boolean).join(" ");
+
 const WEEK: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
 const CN_NUM: Record<string, number> = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 
@@ -38,6 +53,8 @@ export interface DateResult {
   rest: string;
 }
 
+/** 看着像日期、其实不是，原样留在句子里 */
+const NOT_A_DATE = "not-a-date";
 type Rule = [RegExp, (m: RegExpMatchArray, today: string) => string | null];
 
 function makeDate(year: number, month: number, day: number): string | null {
@@ -61,6 +78,11 @@ const RULES: Rule[] = [
   [/(?<=^|[\s,，在])(?!7-11)(\d{1,2})[-/](\d{1,2})(?![\d.\-/]|\s*(?:块|元|毛|个|人|斤|折|杯|份|点|分|小时|天|岁|号|楼|层|路|样|次))/, (m, today) => {
     const thisYear = makeDate(+today.slice(0, 4), +m[1], +m[2]);
     return thisYear && thisYear > today ? makeDate(+today.slice(0, 4) - 1, +m[1], +m[2]) : thisYear;
+  }],
+  // 句首的“12.20 买衣服 300”：后面还有别的数字才当日期，而且只认最近一个月，免得把价钱当日期
+  [/^\s*(\d{1,2})\.(\d{2})(?=\s*[^\d\s.块元毛])(?=.*\d)/, (m, today) => {
+    const near = [0, 1].map((ago) => makeDate(+today.slice(0, 4) - ago, +m[1], +m[2])).find((d) => d && d <= today && daysBetween(d, today) <= 31);
+    return near ?? NOT_A_DATE;
   }],
   [/上个?月(\d{1,2})[日号]/, (m, today) => {
     const [y, mo] = today.split("-").map(Number);
@@ -87,7 +109,7 @@ const RULES: Rule[] = [
     addDays(today, -((weekday(today) - WEEK[m[1]] + 7) % 7))],
 ];
 
-const VAGUE = /个半?月前|半个?月前|明天|后天|明晚|下周|下个?月|上周|上星期|上礼拜|上个?月|月初|月底|周末|前几天|那天|去年|前年|前阵子|国庆|中秋|春节|元旦/;
+const VAGUE = /个半?月前|半个?月前|明天|后天|明晚|下周|下个?月|上周|上星期|上礼拜|上个?月|月初|月底|周末|前[两几些]天|这[两几]天|那天|去年|前年|前阵子|国庆|中秋|春节|元旦/;
 
 export function extractDate(text: string, today: string): DateResult {
   let rest = text;
@@ -97,6 +119,7 @@ export function extractDate(text: string, today: string): DateResult {
     const match = rest.match(pattern);
     if (!match) continue;
     const value = resolve(match, today);
+    if (value === NOT_A_DATE) continue;
     rest = rest.replace(match[0], " ");
     if (!value || (date && date !== value)) invalid = true; // 不存在的日期，或一句里有两个日期
     date ??= value;

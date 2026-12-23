@@ -31,6 +31,7 @@ export function demoEntries(today: string, now: number): Entry[] {
   const entries: Entry[] = [];
   SAMPLES.forEach(([every, offset, yuan, category, note, type = "支出"], s) => {
     for (let ago = offset; ago < 90; ago += every) {
+      if (ago === 2) continue; // 前天空着，用来演示漏记提醒
       // 日常开销加一点固定的起伏，看起来不至于每天一样
       const wobble = every <= 6 ? ((ago * 7 + s * 3) % 5) - 2 : 0;
       entries.push({
@@ -53,6 +54,7 @@ export function demoPlan(today: string): Plan {
       { id: "demo-vip", note: "视频会员", category: "娱乐", amountCents: 2500, day, handled: handledBefore(day, today) },
       { id: "demo-rent", note: "房租", category: "居住", amountCents: 150000, day: Number(rentDate.slice(8)), handled: today.slice(0, 7) },
     ],
+    noSpend: [],
   };
 }
 
@@ -62,11 +64,10 @@ const draft = (yuan: number | null, category: Category, date: string, note: stri
 /** 规则处理不了的例句，演示模式直接给出预先写好的结果，不调用大模型 */
 const PRESETS: Record<string, (today: string) => Draft[]> = {
   "4个人吃火锅一共320，AA": (today) => [draft(80, "餐饮", today, "四人吃火锅")],
-  "打车去医院花了三十五块五": (today) => [draft(35.5, "交通", today, "打车去医院")],
 };
 
 export const QUESTIONS = ["上个月吃饭花了多少", "这个月钱都花在哪了"];
-export const DEMO_EXAMPLES = ["昨天和同事吃饭 AA 80 元", "早餐 8 块，打车 25", ...Object.keys(PRESETS), "昨天打车", ...QUESTIONS];
+export const DEMO_EXAMPLES = ["昨天和同事吃饭 AA 80 元", "早餐 8 块，打车 25", "打车去医院花了三十五块五", ...Object.keys(PRESETS), "昨天打车", ...QUESTIONS];
 export const EXAMPLES = ["昨天和同事吃饭 AA 80 元", "早餐 8 块，打车 25", "发工资 8000"];
 
 export const demoFallback: Fallback = async (text, today) => {

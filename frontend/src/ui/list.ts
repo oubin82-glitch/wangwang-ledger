@@ -1,6 +1,8 @@
 import { memoryText, similarEntries } from "../memory";
+import { dayTitle } from "../parser/date";
+import { PRESETS, presetRange, totals, type Preset } from "../stats/summary";
 import { CATEGORIES, type Entry } from "../types";
-import { remember, type App } from "./app";
+import { remember, today, type App } from "./app";
 import { h, money, select, toast } from "./dom";
 import { openForm } from "./form";
 import { categoryIcon } from "./icons";
@@ -11,7 +13,7 @@ async function remove(app: App, entry: Entry): Promise<void> {
   toast("已删除", { label: "撤销", run: async () => { await app.ledger.put([entry]); await app.reload(); } });
 }
 
-async function edit(app: App, entry: Entry): Promise<void> {
+export async function editEntry(app: App, entry: Entry): Promise<void> {
   const result = await openForm({
     title: "修改账单", drafts: [entry],
     onDelete: () => remove(app, entry),
@@ -52,7 +54,7 @@ function openMenu(app: App, entry: Entry): void {
   },
   h("p", {}, `${entry.note || entry.category}　${money(entry.amountCents)} 元`),
   h("div", { class: "menu-actions" },
-    action("修改", () => void edit(app, entry)),
+    action("修改", () => void editEntry(app, entry)),
     action("删除", () => void remove(app, entry), { class: "danger" })));
   document.body.append(dialog);
   dialog.showModal();
@@ -88,60 +90,107 @@ function pressHandlers(onTap: () => void, onLongPress: () => void) {
   };
 }
 
-/** 按日期分组的账单列表，首页和账单页共用 */
-export function entryList(app: App, entries: Entry[]): HTMLElement {
+function groupByDate(entries: Entry[]): Map<string, Entry[]> {
   const groups = new Map<string, Entry[]>();
-  for (const entry of entries) groups.set(entry.date, [...(groups.get(entry.date) ?? []), entry]);
-  return h("div", { class: "entries" }, [...groups].map(([date, items]) => h("div", {}, h("h3", {}, date),
-    h("ul", {}, items.map((e) => h("li", {}, h("button", { type: "button", ...pressHandlers(() => void edit(app, e), () => openMenu(app, e)) },
+  for (const entry of entries) {
+    const group = groups.get(entry.date);
+    if (group) group.push(entry); else groups.set(entry.date, [entry]);
+  }
+  return groups;
+}
+
+const sumText = (entries: Entry[]) => {
+  const { expense, income } = totals(entries);
+  return [expense && `支出 ${money(expense)}`, income && `收入 ${money(income)}`].filter(Boolean).join(" · ");
+};
+
+/** 按日期分组的账单列表。只显示一部分时，每天的合计仍按 all 算，不会偏小 */
+export function entryList(app: App, entries: Entry[], all = entries): HTMLElement {
+  const days = groupByDate(all);
+  return h("div", { class: "entries" }, [...groupByDate(entries)].map(([date, items]) => h("div", {},
+    h("h3", {}, h("span", {}, dayTitle(date, today())), h("span", {}, sumText(days.get(date) ?? items))),
+    h("ul", {}, items.map((e) => h("li", {}, h("button", { type: "button", ...pressHandlers(() => void editEntry(app, e), () => openMenu(app, e)) },
       categoryIcon(e.category),
       h("span", { class: "note" }, e.note || e.category, h("small", {}, e.category, !e.counted && " · 不计入收支")),
       h("span", { class: e.type === "收入" ? "amount income" : "amount" },
         `${e.type === "收入" ? "+" : "−"}${money(e.amountCents)}`))))))));
 }
 
-const filters = { from: "", to: "", category: "", keyword: "" };
+const NO_FILTER = {
+  range: "全部" as Preset | "自定义", from: "", to: "", type: "", category: "", keyword: "",
+};
+const filters = { ...NO_FILTER };
 const PAGE = 100;
+let limit = PAGE;
+
+export function clearFilters(): void {
+  Object.assign(filters, NO_FILTER);
+  limit = PAGE;
+}
+
+/** 从看板跳过来，直接看这一类的账单 */
+export function showInList(change: Partial<typeof NO_FILTER>): void {
+  clearFilters();
+  Object.assign(filters, change);
+  location.hash = "list";
+}
+
+type Conditions = Pick<typeof NO_FILTER, "from" | "to" | "category" | "keyword"> & { type?: string };
 
 /** 关键词会找备注、原话、商户、分类和金额 */
-export function filterEntries(entries: Entry[], f: typeof filters): Entry[] {
+export function filterEntries(entries: Entry[], f: Conditions): Entry[] {
   const keyword = f.keyword.trim().toLowerCase();
   return entries.filter((e) =>
-    (!f.from || e.date >= f.from) && (!f.to || e.date <= f.to) && (!f.category || e.category === f.category) &&
+    (!f.from || e.date >= f.from) && (!f.to || e.date <= f.to) && (!f.type || e.type === f.type) && (!f.category || e.category === f.category) &&
     (!keyword || `${e.note} ${e.rawText ?? ""} ${e.merchant ?? ""} ${e.category} ${(e.amountCents / 100).toFixed(2)}`.toLowerCase().includes(keyword)));
 }
 
 export async function renderList(app: App): Promise<HTMLElement> {
   const results = h("div", {});
-  let limit = PAGE;
+  const preset = () => presetRange(filters.range as Preset, today(), app.entries);
 
   const update = () => {
-    const found = filterEntries(app.entries, filters);
+    const custom = filters.range === "自定义";
+    dates.hidden = !custom;
+    const found = filterEntries(app.entries, custom ? filters : { ...filters, ...preset() });
+    const filtered = (["range", "type", "category", "keyword"] as const).some((key) => filters[key] !== NO_FILTER[key]);
     results.replaceChildren(
-      h("p", { class: "hint" }, `共 ${found.length} 笔${found.length ? "。点一下修改，长按可以快速删除" : ""}`),
-      found.length ? entryList(app, found.slice(0, limit))
+      h("div", { class: "row found" }, h("p", { class: "hint" }, [`共 ${found.length} 笔`, sumText(found)].filter(Boolean).join(" · ")),
+        filtered && h("button", { type: "button", class: "link", onclick: () => { clearFilters(); void app.reload(); } }, "清空条件")),
+      found.length ? entryList(app, found.slice(0, limit), found)
         : h("p", { class: "empty" }, app.entries.length ? "没有符合条件的账单，换个条件试试。" : "还没有账单，去首页记一笔吧。"),
-      ...(found.length > limit ? [h("button", { type: "button", onclick: () => { limit += PAGE; update(); } }, "显示更多")] : []));
+      ...(found.length > limit ? [h("button", { type: "button", onclick: () => { limit += PAGE; update(); } }, "显示更多")] : []),
+      ...(found.length && !filtered ? [h("p", { class: "hint" }, "点一下修改，长按可以快速删除")] : []));
   };
-  const bind = (key: keyof typeof filters) => (event: Event) => {
-    filters[key] = (event.target as HTMLInputElement).value;
+  const set = (key: keyof typeof filters, value: string) => {
+    // 换成自定义时，从刚才看的那段时间开始改
+    if (key === "range" && value === "自定义") {
+      Object.assign(filters, preset());
+      from.value = filters.from;
+      to.value = filters.to;
+    }
+    Object.assign(filters, { [key]: value });
     limit = PAGE;
     update();
   };
-
-  const from = h("input", { type: "date", value: filters.from, "aria-label": "开始日期", onchange: bind("from") });
-  const to = h("input", { type: "date", value: filters.to, "aria-label": "结束日期", onchange: bind("to") });
-  const category = select(["", ...CATEGORIES], filters.category, { "aria-label": "分类", onchange: bind("category") });
-  category.options[0].textContent = "全部分类";
-  const keyword = h("input", { type: "search", placeholder: "搜备注、金额", value: filters.keyword, "aria-label": "关键词", oninput: bind("keyword") });
+  /** 选了条件的下拉框会变色，免得忘了正在筛选 */
+  const picker = (key: "range" | "type" | "category", label: string, options: readonly string[]) => {
+    const box = select(options, filters[key], { "aria-label": label, onchange: () => { set(key, box.value); mark(); } });
+    const mark = () => box.classList.toggle("on", box.value !== NO_FILTER[key]);
+    for (const option of box.options) if (option.value === NO_FILTER[key]) option.textContent = `全部${label}`;
+    mark();
+    return box;
+  };
+  const day = (key: "from" | "to", label: string) => {
+    const input = h("input", { type: "date", value: filters[key], "aria-label": label, onchange: () => set(key, input.value) });
+    return input;
+  };
+  const from = day("from", "开始日期");
+  const to = day("to", "结束日期");
+  const dates = h("div", { class: "filters" }, from, h("span", {}, "至"), to);
+  const keyword = h("input", { type: "search", placeholder: "搜备注、商户、金额", value: filters.keyword, "aria-label": "关键词", oninput: () => set("keyword", keyword.value) });
+  const pickers = h("div", { class: "filters thirds" }, picker("range", "时间", [...PRESETS, "自定义"]), picker("type", "收支", ["", "支出", "收入"]), picker("category", "分类", ["", ...CATEGORIES]));
   update();
 
-  return h("section", {}, h("h1", {}, "账单"),
-    h("div", { class: "filters" }, from, h("span", {}, "至"), to, category, keyword,
-      h("button", { type: "button", onclick: () => {
-        Object.assign(filters, { from: "", to: "", category: "", keyword: "" });
-        from.value = to.value = category.value = keyword.value = "";
-        update();
-      } }, "清空")),
-    results);
+  return h("section", {}, h("h1", {}, "账单"), keyword, pickers, dates, results);
 }

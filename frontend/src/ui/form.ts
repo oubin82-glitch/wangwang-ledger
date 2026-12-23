@@ -1,6 +1,9 @@
-import { isValidDate } from "../parser/date";
-import { CATEGORIES, type Category, type Draft, type TxType } from "../types";
-import { field, h, select } from "./dom";
+import { matchCategories } from "../parser/category";
+import { addDays, dayName, isValidDate } from "../parser/date";
+import { CATEGORIES, type Draft, type TxType } from "../types";
+import { today } from "./app";
+import { choice, field, h, money } from "./dom";
+import { categoryIcon } from "./icons";
 
 export type FormDraft = Draft & { counted?: boolean };
 
@@ -10,6 +13,8 @@ interface FormOptions {
   /** 需要确认的原因 */
   reasons?: string[];
   message?: string;
+  /** 只差分类：点一下图标就保存 */
+  quick?: boolean;
   /** 编辑已有账单时显示“计入收支”和删除按钮 */
   onDelete?: () => void;
 }
@@ -21,38 +26,67 @@ export function parseAmountInput(value: string): number | null {
   return cents > 0 ? cents : null;
 }
 
-function draftFields(draft: FormDraft, showCounted: boolean) {
+/** 一笔账的编辑区。compact 时只显示一行摘要，其余收起来 */
+function draftFields(draft: FormDraft, options: { counted: boolean; compact: boolean; onPick?: () => void }) {
   const amount = h("input", {
     inputmode: "decimal", placeholder: "0.00", autocomplete: "off",
     value: draft.amountCents === null ? "" : String(draft.amountCents / 100),
   });
-  const type = select(["支出", "收入"], draft.type);
-  const category = select(["", ...CATEGORIES], draft.category ?? "");
-  const date = h("input", { type: "date", value: draft.date });
+  const type = choice("收支", ["支出", "收入"] as const, draft.type);
+  const likely = draft.category ? [] : matchCategories(draft.note);
+  const category = choice("分类", CATEGORIES, draft.category, {
+    class: "picker", show: (c) => [categoryIcon(c), h("span", { class: likely.includes(c) ? "likely" : "" }, c)],
+    pick: () => { refresh(); options.onPick?.(); },
+  });
+  const date = h("input", { type: "date", value: draft.date, "aria-label": "日期" });
   const note = h("input", { maxlength: 100, value: draft.note });
   const counted = h("input", { type: "checkbox", checked: draft.counted ?? true });
   const error = h("p", { class: "error", role: "alert" });
 
-  const element = h("fieldset", { class: "draft" },
-    h("div", { class: "grid" },
-      field("金额（元）", amount), field("收支", type), field("分类", category), field("日期", date)),
-    field("备注", note),
-    showCounted && h("label", { class: "check" }, counted, "计入收支统计"),
+  const summary = h("p", { class: "draft-line" });
+  const refresh = () => {
+    const cents = parseAmountInput(amount.value);
+    const day = isValidDate(date.value) && date.value !== today() && dayName(date.value, today());
+    summary.replaceChildren(
+      h("span", { class: "note" }, note.value || "没写备注", h("small", {}, [draft.category && category.value(), day].filter(Boolean).join(" · "))),
+      h("strong", {}, `${type.value() === "收入" ? "+" : ""}${cents === null ? "没填金额" : `${money(cents)} 元`}`));
+  };
+  refresh();
+
+  const group = (label: string, ...content: HTMLElement[]) => h("div", { class: "field" }, h("span", {}, label), content);
+  const sums = h("div", { class: "grid" }, field("金额（元）", amount), group("收支", type.element));
+  const rest = [field("备注", note), group("日期", h("div", { class: "days" }, date, h("div", {},
+    ["今天", "昨天", "前天"].map((name, ago) => h("button", { type: "button", onclick: () => { date.value = addDays(today(), -ago); } }, name)))))];
+  // 缺的分类直接摆出来；已经认出来的收进“改一下”里
+  const missing = !draft.category;
+  const more = h("details", {}, h("summary", {}, missing ? "改金额、日期或备注" : "改一下"),
+    sums, !missing && group("分类", category.element), rest);
+
+  const element = h("fieldset", { class: "draft", oninput: refresh, onclick: refresh },
+    options.compact ? [summary, missing && category.element, more] : [sums, group("分类", category.element), ...rest],
+    options.counted && h("label", { class: "check" }, counted, "计入收支统计"),
     error);
 
   const read = (): FormDraft | null => {
     const cents = parseAmountInput(amount.value);
     const problem = cents === null ? "请填写金额，最多两位小数"
-      : !category.value ? "请选择分类"
+      : !category.value() ? "请选择分类"
       : !isValidDate(date.value) ? "请选择日期" : "";
     error.textContent = problem;
-    if (problem) return null;
+    if (problem) {
+      more.open = Boolean(category.value()); // 出错的那一栏可能收起来了
+      return null;
+    }
     return {
-      amountCents: cents, type: type.value as TxType, category: category.value as Category,
-      date: date.value, note: note.value.trim(), ...(showCounted && { counted: counted.checked }),
+      amountCents: cents, type: type.value() as TxType, category: category.value(),
+      date: date.value, note: note.value.trim(), ...(options.counted && { counted: counted.checked }),
     };
   };
-  return { element, read, focus: () => (draft.amountCents === null ? amount : !draft.category ? category : null)?.focus() };
+  return {
+    element, read, picked: () => category.value() !== null,
+    /** 缺金额时光标直接放进金额栏；不缺就不弹键盘 */
+    focus: () => { if (draft.amountCents !== null) return false; amount.focus(); return true; },
+  };
 }
 
 /** 打开编辑卡片。确认解析结果、手动记账、修改账单都用它；取消时返回 null。 */
@@ -64,12 +98,22 @@ export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
       dialog.remove();
       resolve(result);
     };
-    let forms = options.drafts.map((draft) => draftFields(draft, Boolean(options.onDelete)));
+    const submit = () => {
+      const values = forms.map((form) => form.read());
+      if (values.some((v) => v === null)) return;
+      finish(values as FormDraft[]);
+    };
+    // 金额清楚的收成一行，一次好几笔时不用往下翻很久
+    let forms = options.drafts.map((draft) => draftFields(draft, {
+      counted: Boolean(options.onDelete),
+      compact: Boolean(options.quick) || (options.drafts.length > 1 && draft.amountCents !== null),
+      onPick: options.quick ? () => { if (forms.every((form) => form.picked())) submit(); } : undefined,
+    }));
     const list = h("div", { class: "drafts" });
 
     const renderForms = () => list.replaceChildren(...forms.map((form) =>
       h("div", {}, form.element, forms.length > 1 && h("button", {
-        type: "button", class: "link", onclick: () => { forms = forms.filter((f) => f !== form); renderForms(); },
+        type: "button", class: "link", onclick: () => { forms = forms.filter((f) => f !== form); save.hidden = false; renderForms(); },
       }, "不要这一笔"))));
     renderForms();
 
@@ -78,25 +122,24 @@ export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
       onclick: () => { finish(null); options.onDelete!(); }, // 删错了可以撤销，不用再确认
     }, "删除");
 
+    // 点一下图标就存的卡片不放“保存”；展开改别的内容、或去掉一笔时才出现
+    const save = h("button", { type: "submit", class: "primary", hidden: options.quick }, "保存");
+    list.addEventListener("toggle", () => { save.hidden = false; }, true); // 展开的事件不冒泡，要在捕获阶段听
+
+    const title = h("h2", { tabindex: "-1" }, options.title);
     const dialog = h("dialog", { onclose: () => finish(null) }, // 按 Esc 或切换页面时走这里
-      h("form", {
-        onsubmit: (event: Event) => {
-          event.preventDefault();
-          const values = forms.map((form) => form.read());
-          if (values.some((v) => v === null)) return;
-          finish(values as FormDraft[]);
-        },
-      },
-      h("h2", {}, options.title),
-      options.message && h("p", { class: "notice" }, options.message),
-      options.reasons?.length ? h("p", { class: "reasons" }, `需要确认：${options.reasons.join("；")}`) : null,
-      list,
-      h("div", { class: "actions" }, remove,
-        h("button", { type: "button", onclick: () => finish(null) }, "取消"),
-        h("button", { type: "submit", class: "primary" }, "保存"))));
+      h("form", { onsubmit: (event: Event) => { event.preventDefault(); submit(); } },
+        title,
+        options.message && h("p", { class: "notice" }, options.message),
+        options.reasons?.length ? h("p", { class: "reasons" }, `需要确认：${options.reasons.join("；")}`) : null,
+        list,
+        options.quick && h("p", { class: "hint" }, `${forms.length > 1 ? "都选好就记上" : "点一下就记好"}，以后同样的说法会自动归类。`),
+        h("div", { class: "actions" }, remove,
+          h("button", { type: "button", onclick: () => finish(null) }, "取消"),
+          save)));
 
     document.body.append(dialog);
     dialog.showModal();
-    forms[0]?.focus();
+    if (!forms[0]?.focus()) title.focus();
   });
 }

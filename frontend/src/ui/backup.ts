@@ -17,7 +17,7 @@ async function shareFile(file: File): Promise<"shared" | "cancelled" | "unsuppor
 export async function backUp(app: App): Promise<void> {
   const now = Date.now();
   const name = `wangwang-backup-${today()}.json`;
-  const json = toBackupJson(app.entries, app.rules, now, { budget: app.budget, fixed: app.fixed });
+  const json = toBackupJson(app.entries, app.rules, now, { budget: app.budget, fixed: app.fixed, noSpend: app.noSpend });
   const count = app.entries.length;
   const result = await shareFile(new File([json], name, { type: "application/json" }));
   if (result === "cancelled") { toast("没有备份，账单还只在这台设备里"); return; }

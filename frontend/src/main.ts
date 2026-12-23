@@ -9,7 +9,7 @@ import { h, toast } from "./ui/dom";
 import { renderHome } from "./ui/home";
 import { lineIcon } from "./ui/icons";
 import { renderImport } from "./ui/import";
-import { renderList } from "./ui/list";
+import { clearFilters, renderList } from "./ui/list";
 import { renderSettings } from "./ui/settings";
 import { startUpdates } from "./ui/update";
 
@@ -35,7 +35,7 @@ function savedMode(): Mode {
 }
 
 /** 演示数据的内容变了就把末尾的数字加 1，老访客也能看到新内容 */
-const seedOf = (date: string) => `${date}#2`;
+const seedOf = (date: string) => `${date}#3`;
 
 async function openLedger(mode: Mode): Promise<Ledger> {
   const ledger = await Ledger.open(mode);
@@ -46,20 +46,22 @@ async function openLedger(mode: Mode): Promise<Ledger> {
     await ledger.remove(entries.filter((e) => !isOwn(e)).map((e) => e.id));
     await ledger.put(demoEntries(today(), Date.now()));
     if (!entries.some(isOwn)) await ledger.setRules([]);
-    const { budget, fixed } = demoPlan(today());
+    const { budget, fixed, noSpend } = demoPlan(today());
     await ledger.setMeta("budget", budget);
     await ledger.setMeta("fixedBills", fixed);
+    await ledger.setMeta("noSpend", noSpend);
     await ledger.setMeta("seededOn", seedOf(today()));
   }
   return ledger;
 }
 
-async function loadData(ledger: Ledger): Promise<Pick<App, "entries" | "rules" | "budget" | "fixed">> {
+async function loadData(ledger: Ledger): Promise<Pick<App, "entries" | "rules" | "budget" | "fixed" | "noSpend">> {
   return {
     entries: await ledger.all(),
     rules: await ledger.getRules(),
     budget: (await ledger.getMeta<Budget | null>("budget")) ?? null,
     fixed: (await ledger.getMeta<FixedBill[]>("fixedBills")) ?? [],
+    noSpend: (await ledger.getMeta<string[]>("noSpend")) ?? [],
   };
 }
 
@@ -115,6 +117,7 @@ async function start(): Promise<void> {
   addEventListener("hashchange", () => {
     // 手机上按返回键时，弹窗要跟着关掉，不能留在新页面上
     document.querySelectorAll("dialog").forEach((dialog) => dialog.close());
+    if (currentPage() !== "list") clearFilters(); // 免得下次进账单页，以为少了账
     void render(app).then(() => scrollTo(0, 0));
   });
   // 手机上常常是第二天切回来，页面还停在昨天：日期变了就刷新

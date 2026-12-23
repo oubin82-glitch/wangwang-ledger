@@ -14,6 +14,8 @@ export interface App {
   budget: Budget | null;
   /** 固定支出 */
   fixed: FixedBill[];
+  /** 标了“没花钱”的日子，不算漏记 */
+  noSpend: string[];
   /** 从数据库重新读取并刷新当前页面 */
   reload(): Promise<void>;
   /** 切到我的账本时，会把演示账本里自己记的账带过去，返回带了几笔 */

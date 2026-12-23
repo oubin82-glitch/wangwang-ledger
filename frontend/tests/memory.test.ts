@@ -57,10 +57,10 @@ describe("记住的词要短", () => {
 describe("一句话记账使用记忆", () => {
   it("规则认不出的分类，记住后直接入库，不再调用模型", async () => {
     const fallback = vi.fn().mockRejectedValue(new Error("模型繁忙"));
-    expect((await parseText("中午买钵钵鸡 23.5", TODAY, fallback)).confirm).not.toEqual([]);
+    expect((await parseText("中午买蓝胖子 23.5", TODAY, fallback)).confirm).not.toEqual([]);
     expect(fallback).toHaveBeenCalledTimes(1);
-    const result = await parseText("晚上买钵钵鸡 30", TODAY, fallback, [rule("钵钵鸡", "餐饮")]);
-    expect(result).toMatchObject({ parser: "规则", confirm: [], drafts: [{ amountCents: 3000, category: "餐饮" }] });
+    const result = await parseText("晚上买蓝胖子 30", TODAY, fallback, [rule("蓝胖子", "购物")]);
+    expect(result).toMatchObject({ parser: "规则", confirm: [], drafts: [{ amountCents: 3000, category: "购物" }] });
     expect(fallback).toHaveBeenCalledTimes(1);
   });
   it("用户的选择优先于内置关键词", async () => {

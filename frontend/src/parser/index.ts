@@ -13,11 +13,14 @@ export interface ParseOutcome {
   message?: string;
 }
 
+const CATEGORY_REASONS = ["分类不明确", "没有识别出分类", "同时像几种分类"];
+
+/** 金额、日期都清楚，只差分类：这时让用户点一下图标就行，不用填整张表 */
+export const onlyNeedsCategory = ({ drafts, confirm }: ParseOutcome) =>
+  drafts.length > 0 && confirm.length > 0 && confirm.every((reason) => CATEGORY_REASONS.includes(reason));
+
 /** 规则没把握时调用的下一级解析：真实模式是大模型，演示模式是预设结果 */
 export type Fallback = (text: string, today: string) => Promise<{ drafts: Draft[]; parser: ParserName }>;
-
-/** 规则只差分类时，记忆能补上，就不用再问大模型 */
-const CATEGORY_REASONS = ["没有识别出分类", "同时像几种分类"];
 
 /** 混合解析的主流程：规则（加上分类记忆）→ 大模型 → 手动补全 */
 export async function parseText(
@@ -25,6 +28,7 @@ export async function parseText(
 ): Promise<ParseOutcome> {
   const rules = parseByRules(text, today);
   rules.drafts = applyMemory(rules.drafts, memory, text);
+  // 规则只差分类时，记忆能补上，就不用再问大模型
   if (rules.drafts.length && rules.drafts.every((d) => d.category)) {
     rules.reasons = rules.reasons.filter((r) => !CATEGORY_REASONS.includes(r));
     rules.confident = rules.reasons.length === 0;

@@ -7,6 +7,7 @@ import { today, type App } from "./app";
 import { field, h, money, select, toast } from "./dom";
 import { parseAmountInput } from "./form";
 import { categoryIcon } from "./icons";
+import { savedToast } from "./saved";
 
 const SPEND_CATEGORIES = CATEGORIES.filter((c) => c !== "工资");
 const short = (cents: number) => String(cents / 100);
@@ -33,13 +34,12 @@ function dueCard(app: App, { bill, date, maybeRecorded }: DueBill): HTMLElement 
     const entry = toEntry({ ...bill, type: "支出", date }, `fixed-${bill.id}-${month}`);
     if (record) await app.ledger.put([entry]);
     await saveFixed(app, before.map((f) => (f.id === bill.id ? { ...f, handled: month } : f)));
-    toast(record ? `已记 ${bill.note} ${money(bill.amountCents)} 元` : `${bill.note}这个月不再提醒`, {
-      label: "撤销",
-      run: async () => {
-        if (record) await app.ledger.remove([entry.id]);
-        await saveFixed(app, before);
-      },
-    });
+    const undo = async () => {
+      if (record) await app.ledger.remove([entry.id]);
+      await saveFixed(app, before);
+    };
+    if (record) savedToast(app, [entry], "", undo);
+    else toast(`${bill.note}这个月不再提醒`, { label: "撤销", run: () => void undo() });
   };
   return h("div", { class: "due" }, categoryIcon(bill.category),
     h("span", { class: "note" }, `${bill.note} ${money(bill.amountCents)} 元`,
@@ -65,9 +65,7 @@ export function frequentRow(app: App): HTMLElement | null {
       const entry = toEntry({ ...bill, date: today() });
       await app.ledger.put([entry]);
       await app.reload();
-      toast(`已记 ${bill.note} ${money(bill.amountCents)} 元`, {
-        label: "撤销", run: async () => { await app.ledger.remove([entry.id]); await app.reload(); },
-      });
+      savedToast(app, [entry], "", async () => { await app.ledger.remove([entry.id]); await app.reload(); });
     } }, categoryIcon(bill.category), `${bill.note} ${bill.type === "收入" ? "+" : ""}${short(bill.amountCents)}`))));
 }
 

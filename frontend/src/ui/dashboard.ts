@@ -1,11 +1,12 @@
 import type { ECharts } from "echarts/core";
-import { daysBetween, isValidDate } from "../parser/date";
+import { dayName, daysBetween, isValidDate } from "../parser/date";
 import { buildInsights, type Insights } from "../stats/insights";
 import { byCategory, inRange, PRESETS, presetRange, totals, trend, type Preset, type Range } from "../stats/summary";
-import type { TxType } from "../types";
+import type { Category, TxType } from "../types";
 import { today, type App } from "./app";
-import { h, money, toast } from "./dom";
-import { categoryIcon } from "./icons";
+import { categoryBars } from "./bars";
+import { choice, h, money, toast } from "./dom";
+import { editEntry, showInList } from "./list";
 
 const state: { preset: Preset | "自定义"; custom: Range; type: TxType; unit: "日" | "月" } = {
   preset: "本月", custom: { from: "", to: "" }, type: "支出", unit: "日",
@@ -20,29 +21,31 @@ export function disposeCharts(): void {
   chart = observer = null;
 }
 
-function tabs<T extends string>(label: string, options: readonly T[], current: T, pick: (value: T) => void): HTMLElement {
-  return h("div", { class: "tabs", role: "group", "aria-label": label }, options.map((option) =>
-    h("button", { type: "button", "aria-pressed": String(option === current), onclick: () => pick(option) }, option)));
-}
-
 const shortDates = (r: Range) => (r.from === r.to ? r.from : `${r.from} 至 ${r.to}`);
 
+const link = (label: string, run: () => void) => h("button", { type: "button", class: "link", onclick: run }, label);
+
 /** 把结论写成句子，并写明对比的日期 */
-function insightCard(found: Insights, type: TxType, preset: Preset | "自定义"): HTMLElement | null {
+function insightCard(app: App, found: Insights, open: (category: Category) => void): HTMLElement | null {
+  const { type, preset } = state;
   const { comparison, currentCents, previousCents, driver } = found;
   const before = { 本月: "上月同期", 上月: "前一个月", 近30天: "再往前 30 天", 今年: "去年同期", 全部: "", 自定义: "前一段同样天数" }[preset];
-  const lines: string[] = [];
-  if (found.reason) lines.push(found.reason);
+  const lines: (string | HTMLElement)[][] = [];
+  if (found.reason) lines.push([found.reason]);
   else if (comparison) {
     const diff = currentCents - previousCents;
     const rate = previousCents ? `（${diff > 0 ? "+" : "−"}${Math.abs((diff / previousCents) * 100).toFixed(1)}%）` : "";
-    lines.push(diff === 0 ? `${type}和${before}一样，都是 ${money(currentCents)} 元`
-      : `${type}比${before}${diff > 0 ? "多" : "少"} ${money(Math.abs(diff))} 元${rate}`);
-    if (driver) lines.push(`变化最大的是${driver.category}，${driver.diffCents > 0 ? "多" : "少"}了 ${money(Math.abs(driver.diffCents))} 元`);
+    lines.push([diff === 0 ? `${type}和${before}一样，都是 ${money(currentCents)} 元`
+      : `${type}比${before}${diff > 0 ? "多" : "少"} ${money(Math.abs(diff))} 元${rate}`]);
+    if (driver) {
+      lines.push([`变化最大的是${driver.category}，${driver.diffCents > 0 ? "多" : "少"}了 ${money(Math.abs(driver.diffCents))} 元`,
+        link("看这几笔", () => open(driver.category))]);
+    }
   }
   for (const { entry, medianCents, times } of found.unusual) {
-    lines.push(`${entry.date} 的“${entry.note || entry.category}”${money(entry.amountCents)} 元，` +
-      `约是平时${entry.category}单笔（${money(medianCents)} 元）的 ${times.toFixed(1)} 倍`);
+    // 也可能是金额记错了，点开就能改
+    lines.push([`${dayName(entry.date, today())}的“${entry.note || entry.category}”${money(entry.amountCents)} 元，` +
+      `约是平时${entry.category}单笔（${money(medianCents)} 元）的 ${times.toFixed(1)} 倍`, link("看这笔", () => void editEntry(app, entry))]);
   }
   if (!lines.length) return null;
   return h("div", { class: "card insights" }, h("h2", {}, "结论"), h("ul", {}, lines.map((line) => h("li", {}, line))),
@@ -59,9 +62,9 @@ export async function renderDashboard(app: App): Promise<HTMLElement> {
     const list = inRange(app.entries, range);
     const sum = totals(list);
     const categories = byCategory(list, state.type);
-    const max = categories[0]?.cents ?? 1;
     const points = trend(app.entries, range, state.unit);
     const set = (change: Partial<typeof state>) => { Object.assign(state, change); draw(); };
+    const open = (category: Category) => showInList({ range: state.preset, ...range, type: state.type, category });
 
     const from = h("input", { type: "date", value: range.from, "aria-label": "开始日期" });
     const to = h("input", { type: "date", value: range.to, "aria-label": "结束日期" });
@@ -74,22 +77,20 @@ export async function renderDashboard(app: App): Promise<HTMLElement> {
 
     const plot = h("div", { class: "plot" });
     root.replaceChildren(h("h1", {}, "看板"),
-      tabs("时间范围", PRESETS, state.preset as Preset, (preset) => set({ preset, unit: preset === "今年" || preset === "全部" ? "月" : "日" })),
+      choice("时间范围", PRESETS, state.preset as Preset, { pick: (preset) => set({ preset, unit: preset === "今年" || preset === "全部" ? "月" : "日" }) }).element,
       h("div", { class: "filters" }, from, h("span", {}, "至"), to),
       h("div", { class: "tiles" },
         h("div", {}, h("span", {}, "支出"), h("strong", {}, money(sum.expense))),
         h("div", {}, h("span", {}, "收入"), h("strong", {}, money(sum.income))),
         h("div", {}, h("span", {}, "结余"), h("strong", {}, money(sum.balance)))),
-      tabs("收支类型", ["支出", "收入"] as const, state.type, (type) => set({ type })),
-      insightCard(buildInsights(app.entries, state.preset, range, state.type, today()), state.type, state.preset) ?? "",
+      choice("收支类型", ["支出", "收入"] as const, state.type, { pick: (type) => set({ type }) }).element,
+      insightCard(app, buildInsights(app.entries, state.preset, range, state.type, today()), open) ?? "",
       ...(categories.length ? [
         h("h2", {}, `${state.type}分类占比`),
-        h("ul", { class: `bars ${state.type === "收入" ? "is-income" : ""}` }, categories.map((c) => h("li", {},
-          h("span", { class: "bar-name" }, categoryIcon(c.category), c.category),
-          h("span", { class: "bar-track" }, h("i", { style: `width:${Math.max(1, (c.cents / max) * 100)}%` })),
-          h("span", { class: "bar-value" }, money(c.cents), h("small", {}, `${(c.share * 100).toFixed(1)}%`))))),
+        h("p", { class: "hint" }, "点一类，看是哪几笔"),
+        categoryBars(categories, state.type, open),
         h("div", { class: "row" }, h("h2", {}, `${state.type}趋势（元）`),
-          tabs("统计单位", ["日", "月"] as const, state.unit, (unit) => set({ unit }))),
+          choice("统计单位", ["日", "月"] as const, state.unit, { pick: (unit) => set({ unit }) }).element),
         plot,
         h("details", {}, h("summary", {}, "查看数据表"), h("div", { class: "scroll" }, h("table", {},
           h("thead", {}, h("tr", {}, ["日期", "支出", "收入"].map((t) => h("th", {}, t)))),

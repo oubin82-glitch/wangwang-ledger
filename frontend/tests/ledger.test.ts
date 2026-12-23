@@ -65,9 +65,9 @@ describe("统计", () => {
 
 describe("使用统计", () => {
   it("没有数据时不编造", () => {
-    expect(usageStats([])).toEqual({ total: 0, activeDays: 0, longestStreak: 0, averageInputMs: null, editedRate: null });
+    expect(usageStats([])).toEqual({ total: 0, activeDays: 0, averageInputMs: null, editedRate: null });
   });
-  it("天数、连续天数、耗时和修改比例", () => {
+  it("天数、耗时和修改比例", () => {
     const at = (day: number) => new Date(2026, 11, day, 12).getTime();
     const stats = usageStats([
       entry({ createdAt: at(1), source: "一句话", inputMs: 2000 }),
@@ -76,14 +76,14 @@ describe("使用统计", () => {
       entry({ createdAt: at(4), source: "导入" }),
       entry({ createdAt: at(5) }),
     ]);
-    expect(stats).toEqual({ total: 5, activeDays: 4, longestStreak: 3, averageInputMs: 3000, editedRate: 0.5 });
+    expect(stats).toEqual({ total: 5, activeDays: 4, averageInputMs: 3000, editedRate: 0.5 });
   });
 });
 
 describe("备份", () => {
   it("导出再读回，内容一致", () => {
     const list = [entry(), entry({ transactionId: "wechat:1" })];
-    expect(parseBackup(toBackupJson(list, [], 1))).toEqual({ entries: list, rules: [], budget: null, fixed: [] });
+    expect(parseBackup(toBackupJson(list, [], 1))).toEqual({ entries: list, rules: [], budget: null, fixed: [], noSpend: [] });
   });
   it.each([
     ["不是 JSON", "xx"], ["别的应用", '{"app":"other","version":1,"entries":[]}'],

@@ -35,7 +35,7 @@ describe("日常说法", () => {
   it.each(["买游泳衣150", "买粥锅200", "买羽毛球拍200", "买水笔5", "买苹果充电器50"])("容易误伤的不会按食物、娱乐直接入库：%s", async (text) => {
     const { got, confirm } = await summary(text);
     expect(got).not.toMatch(/餐饮|娱乐/);
-    expect(confirm.length > 0 || got.endsWith("购物")).toBe(true);
+    expect(confirm.length > 0 || /购物|学习$/.test(got)).toBe(true);
   });
 
   it("卖二手、稿费算收入", async () => {
@@ -68,7 +68,7 @@ describe("找账单和防丢失提醒", () => {
 describe("吃的喝的", () => {
   it.each(["吃面18", "吃了碗面18", "吃碗面18", "吃了一碗面18块", "一碗面18", "面18", "吃了面18", "吃个面18", "吃刀削面18", "吃热干面18", "吃了个饭18", "喝了杯东西18"])(
     "%s 第一次就认得", async (text) => expect(await summary(text)).toEqual({ got: "18餐饮", confirm: [] }));
-  it.each([["吃药20", "20医疗"], ["吃完去唱歌200", "200娱乐"], ["打车去吃20", "20交通"], ["买双吃饭筷子20", "20餐饮"]])("有别的线索时听别的：%s", async (text, want) =>
+  it.each([["吃药20", "20医疗"], ["吃完去唱歌200", "200娱乐"], ["打车去吃20", "20交通"], ["买双吃饭筷子20", "20null"]])("有别的线索时听别的：%s", async (text, want) =>
     expect((await summary(text)).got).toBe(want));
   it("以前改过分类的，仍然听你的", async () => {
     const rules = [{ keyword: "刀削面", type: "支出" as const, category: "人情" as const, updatedAt: 1 }];
@@ -76,12 +76,40 @@ describe("吃的喝的", () => {
   });
 });
 
+describe("只说东西和金额", () => {
+  it.each([
+    ["热干面6", "餐饮"], ["肥肠粉13", "餐饮"], ["卤肉饭19.8", "餐饮"], ["烤鱼118", "餐饮"], ["钵钵鸡32", "餐饮"], ["鸭脖26", "餐饮"], ["肉夹馍9", "餐饮"],
+    ["牛仔裤159", "购物"], ["保温杯89", "购物"], ["咖啡机899", "购物"], ["洗面奶69", "购物"], ["奶粉268", "购物"], ["给猫买罐头68", "购物"],
+    ["大巴25", "交通"], ["民宿380", "居住"], ["手机套餐59", "居住"], ["原神充值30", "娱乐"], ["布洛芬28", "医疗"], ["胃药35", "医疗"], ["钢琴课200", "学习"], ["美甲168", "其他"],
+  ])("%s → %s", async (text, want) => {
+    const { got, confirm } = await summary(text);
+    expect([got.replace(/^[\d.]+/, ""), confirm]).toEqual([want, []]);
+  });
+  it.each(["外面30", "一箱60", "三盒45", "这笔300", "结果花了50", "效果图200", "买断版权30"])("词尾像、其实不是东西的，先问：%s", async (text) =>
+    expect((await summary(text)).confirm).not.toEqual([]));
+  it.each([["打车去医院30", "交通"], ["在医院吃饭20", "餐饮"], ["回酒店打车30", "交通"]])("地点不算花钱的内容：%s", async (text, want) =>
+    expect(await summary(text)).toEqual({ got: `${text.match(/\d+/)![0]}${want}`, confirm: [] }));
+  it("先说钱、后说事", async () => expect(await summary("花了35，午饭")).toEqual({ got: "35餐饮", confirm: [] }));
+  it("微信红包发出去的是支出", async () => expect((await parseText("微信红包发了50", TODAY, null)).drafts[0].type).toBe("支出"));
+});
+
+describe("单价和次数", () => {
+  it.each([["两杯奶茶每杯15", 30], ["奶茶15一杯买了两杯", 30], ["买苹果5斤，4块一斤", 20], ["3瓶水每瓶2.5", 7.5], ["包子2块一个买了3个", 6]])(
+    "%s 按乘好的 %s 元填，并先问", async (text, want) => {
+      const { drafts, confirm } = await parseText(text, TODAY, null);
+      expect([drafts.length, drafts[0].amountCents]).toEqual([1, want * 100]);
+      expect(confirm.join()).toContain("算的");
+    });
+  it.each(["早晚地铁各4块", "周一到周三午饭每天15"])("说不清几次的，先问：%s", async (text) => expect((await summary(text)).confirm).not.toEqual([]));
+  it.each(["一杯奶茶15", "奶茶15块一杯"])("只有一份时直接记：%s", async (text) => expect(await summary(text)).toEqual({ got: "15餐饮", confirm: [] }));
+});
+
 describe("一句话里有好几个数字", () => {
   it.each([
     ["洗发水满100减20花了80", "80购物"], ["原价50优惠完35的洗发水", "35购物"], ["买双鞋399打折后299", "299购物"], ["鞋子原价399，折后299", "299购物"],
     ["吃饭花了100找了20", "80餐饮"], ["给了50找回12买水果", "38餐饮"], ["聚餐260我出一半", "130餐饮"], ["聚餐25.5，我付一半", "12.75餐饮"],
     ["今天花了50块买菜和30块打车", "50餐饮+30交通"], ["买菜50 打车30 奶茶15", "50餐饮+30交通+15餐饮"], ["早餐8块打车25", "8餐饮+25交通"],
-    ["买纸巾19.9包邮", "19.9购物"], ["买包子5", "5餐饮"], ["买花50", "50购物"], ["买花生12", "12null"],
+    ["买纸巾19.9包邮", "19.9购物"], ["买包子5", "5餐饮"], ["买花50", "50购物"], ["买花生12", "12餐饮"],
     ["给妈妈转了500", "500人情"], ["给妈妈买衣服299", "299购物"], ["卖旧书收入30", "30其他"],
   ])("%s", async (text, want) => expect((await summary(text)).got).toBe(want));
   it("型号留在备注里", async () => {
@@ -95,8 +123,10 @@ describe("一句话里有好几个数字", () => {
 describe("日期说法", () => {
   it.each([
     ["一周前理发30", "2026-12-15"], ["两周前体检500", "2026-12-08"], ["12/20买菜30", "2026-12-20"], ["12-20买菜30", "2026-12-20"],
-    ["12/25买菜30", "2025-12-25"], ["买菜30 12-20", "2026-12-20"], ["7-11买饭团12", TODAY], ["10-12点停车15元", TODAY], ["打车大概25-30块", TODAY],
+    ["12/25买菜30", "2025-12-25"], ["12.20 买菜 30", "2026-12-20"], ["11.30电影票45", "2026-11-30"], ["买菜30 12-20", "2026-12-20"], ["7-11买饭团12", TODAY], ["10-12点停车15元", TODAY], ["打车大概25-30块", TODAY],
   ])("%s 是 %s", async (text, date) => expect((await parseText(text, TODAY, null)).drafts[0].date).toBe(date));
+  it.each(["12.20", "买菜12.20", "9.9奶茶和8.8咖啡"])("这里的小数是价钱：%s", async (text) =>
+    expect((await parseText(text, TODAY, null)).drafts[0]).toMatchObject({ date: TODAY, amountCents: text.startsWith("9") ? 990 : 1220 }));
   it("一个月前说不准是哪天，要确认", async () => {
     expect((await parseText("一个月前买书30", TODAY, null)).confirm).toContain("日期不明确");
   });

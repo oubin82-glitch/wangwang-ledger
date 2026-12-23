@@ -1,6 +1,7 @@
 import { checkAccess, getAccessCode, setAccessCode } from "../api";
 import { mergeBackup, parseBackup, toCsv } from "../db/backup";
 import { forget, mergeRules } from "../memory";
+import { longestStreak } from "../stats/habit";
 import { usageStats } from "../stats/usage";
 import { today, type App } from "./app";
 import { backUp } from "./backup";
@@ -60,6 +61,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       await app.ledger.put(toWrite);
       await app.ledger.setRules(mergeRules(app.rules, backup.rules));
       await app.ledger.setMeta("fixedBills", mergeFixed(app.fixed, backup.fixed));
+      await app.ledger.setMeta("noSpend", [...new Set([...app.noSpend, ...backup.noSpend])]);
       if (!app.budget) await app.ledger.setMeta("budget", backup.budget); // 现在已经设了预算就不覆盖
       await app.reload();
       toast(`已恢复 ${toWrite.length} 笔，跳过已有的 ${skipped} 笔`);
@@ -72,7 +74,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
   const usage = usageStats(app.entries);
   const facts: [string, string][] = [
     ["累计使用", `${usage.activeDays} 天`],
-    ["最长连续", `${usage.longestStreak} 天`],
+    ["最长连续", `${longestStreak(app.entries, app.noSpend, today())} 天`],
     ["总笔数", `${usage.total} 笔`],
     ["平均录入", usage.averageInputMs === null ? "暂无" : `${(usage.averageInputMs / 1000).toFixed(1)} 秒`],
     ["解析后被修改", usage.editedRate === null ? "暂无" : `${(usage.editedRate * 100).toFixed(1)}%`],
@@ -91,6 +93,6 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       h("div", { class: "actions" }, code, h("button", { type: "button", onclick: saveCode }, "保存")), codeState),
     h("div", { class: "card" }, h("h2", {}, "使用统计"),
       h("div", { class: "tiles" }, facts.map(([name, value]) => h("div", {}, h("span", {}, name), h("strong", {}, value)))),
-      h("p", { class: "hint" }, "只在本机计算，不上传。平均录入从开始输入算到保存，不含导入的账单和超过 10 分钟的记录。")),
+      h("p", { class: "hint" }, "只在本机计算，不上传。连续是指每天都有账或标了没花钱，后来补上的也算。平均录入从开始输入算到保存，不含导入的账单和超过 10 分钟的记录。")),
     versionCard());
 }

@@ -94,7 +94,7 @@ describe("常用账单", () => {
 });
 
 describe("备份与演示数据", () => {
-  const plan = { budget: { total: 300000, categories: { 餐饮: 80000 } }, fixed: [rent()] };
+  const plan = { budget: { total: 300000, categories: { 餐饮: 80000 } }, fixed: [rent()], noSpend: [] };
 
   it("预算和固定支出能备份、能恢复", () => {
     const back = parseBackup(toBackupJson([], [], 1, plan));
@@ -102,7 +102,7 @@ describe("备份与演示数据", () => {
   });
   it("旧备份里没有这些内容，照样能恢复", () => {
     const back = parseBackup('{"app":"wangwang-ledger","version":1,"entries":[]}');
-    expect([back.budget, back.fixed]).toEqual([null, []]);
+    expect([back.budget, back.fixed, back.noSpend]).toEqual([null, [], []]);
   });
   it.each([
     ["预算是负数", { budget: { total: -1, categories: {} } }], ["没有的分类", { budget: { total: null, categories: { 宠物: 100 } } }],

@@ -30,14 +30,45 @@ export function field(label: string, control: HTMLElement): HTMLLabelElement {
   return h("label", { class: "field" }, h("span", {}, label), control);
 }
 
+/** 一排按钮里选一个，比下拉框少点两下 */
+export function choice<T extends string>(label: string, options: readonly T[], value: T | null, extra: {
+  class?: string; show?: (option: T) => Child[]; pick?: (value: T) => void;
+} = {}): { element: HTMLElement; value: () => T | null } {
+  const buttons = options.map((option) => h("button", {
+    type: "button", "aria-pressed": String(option === value),
+    onclick: () => {
+      value = option;
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(options[i] === option)));
+      extra.pick?.(option);
+    },
+  }, extra.show?.(option) ?? option));
+  return {
+    element: h("div", { class: extra.class ?? "tabs", role: "group", "aria-label": label }, buttons),
+    value: () => value,
+  };
+}
+
+export interface ToastAction { label: string; run: () => void }
+
+/** 手机键盘会盖住屏幕底部，提示要挪到键盘上面 */
+function placeToast(): void {
+  const box = document.querySelector<HTMLElement>(".toast");
+  if (!box || !visualViewport) return;
+  const covered = innerHeight - visualViewport.height - visualViewport.offsetTop;
+  box.style.bottom = covered > 100 ? `${covered + 12}px` : "";
+}
+globalThis.visualViewport?.addEventListener("resize", placeToast); // 跑单元测试时没有这个对象
+
 let hideToast = 0;
-/** 底部提示，可带一个操作按钮（如 5 秒内撤销） */
-export function toast(message: string, action?: { label: string; run: () => void }, ms = action ? 5000 : 3500): void {
+/** 底部提示，可带操作按钮（如 5 秒内撤销） */
+export function toast(message: string, action?: ToastAction | ToastAction[], ms = action ? 5000 : 3500): void {
   document.querySelector(".toast")?.remove();
   clearTimeout(hideToast);
   const box = h("div", { class: "toast", role: "status" }, h("span", {}, message),
-    action && h("button", { type: "button", onclick: () => { box.remove(); action.run(); } }, action.label));
+    [action ?? []].flat().map(({ label, run }) =>
+      h("button", { type: "button", onclick: () => { box.remove(); run(); } }, label)));
   document.body.append(box);
+  placeToast();
   hideToast = window.setTimeout(() => box.remove(), ms);
 }
 

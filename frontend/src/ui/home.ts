@@ -2,10 +2,11 @@ import { askModel, askQuery, getAccessCode } from "../api";
 import { needsBackup } from "../db/backup";
 import { DEMO_EXAMPLES, demoFallback, EXAMPLES, QUESTIONS } from "../demo/data";
 import { isOwn } from "../demo/own";
-import { parseText } from "../parser";
+import { onlyNeedsCategory, parseText } from "../parser";
 import { looksLikeQuestion, understand } from "../query/parse";
 import { runQuery } from "../query/run";
 import { listen, nextVoiceState, speechClass, type Session, type VoiceState } from "../speech";
+import { noSpendDay } from "../stats/habit";
 import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
 import { answerCard } from "./answer";
@@ -13,10 +14,12 @@ import { remember, today, type App } from "./app";
 import { backUp } from "./backup";
 import { h, money, toast } from "./dom";
 import { openForm, type FormDraft } from "./form";
+import { markNoSpend, missedCard, slogan } from "./habit";
 import { lineIcon } from "./icons";
 import { entryList } from "./list";
 import { keepSafeNotice } from "./install";
 import { budgetCard, dueList, frequentRow } from "./plan";
+import { savedToast } from "./saved";
 
 /** 在演示账本里记自己的账之前先问一次；选了“只是试试”，这次打开就不再问 */
 let justTrying = false;
@@ -75,17 +78,12 @@ async function save(
   // 请浏览器不要在空间不足时清掉账单
   if (app.ledger.mode === "mine") void navigator.storage?.persist?.();
 
-  const first = entries[0];
-  const label = (entries.length > 1 ? `已记 ${entries.length} 笔` : `已记 ${first.category} ${money(first.amountCents)} 元`) +
-    (carried ? `，之前在演示账本记的 ${carried} 笔也带过来了` : "");
-  toast(learned.length ? `${label}。以后${learned.join("，")}` : label, {
-    label: "撤销",
-    run: async () => {
-      await app.ledger.remove(entries.map((e) => e.id));
-      if (learned.length) await app.ledger.setRules(rulesBefore);
-      await app.reload();
-      onUndo?.();
-    },
+  const extra = [carried && `之前在演示账本记的 ${carried} 笔也带过来了`, learned.length && `以后${learned.join("，")}`];
+  savedToast(app, entries, extra.filter(Boolean).map((text) => `。${text}`).join(""), async () => {
+    await app.ledger.remove(entries.map((e) => e.id));
+    if (learned.length) await app.ledger.setRules(rulesBefore);
+    await app.reload();
+    onUndo?.();
   });
 }
 
@@ -191,6 +189,16 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     }
   }
 
+  /** 把文字填进输入框，由用户接着写或直接提交 */
+  const fill = (text: string) => {
+    cancelMic();
+    input.value = text;
+    unsent[mode] = text;
+    startedAt = Date.now();
+    label();
+    input.focus();
+  };
+
   const restore = (text: string) => {
     unsent[app.ledger.mode] = text; // 记的时候可能换了账本
     const current = document.querySelector<HTMLTextAreaElement>("#quick-input");
@@ -209,6 +217,14 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     try {
       if (looksLikeQuestion(text)) { await ask(text); return; }
       answer.replaceChildren();
+      const quietDay = noSpendDay(text, today());
+      if (quietDay) {
+        unsent[mode] = "";
+        input.value = "";
+        startedAt = 0;
+        await markNoSpend(app, quietDay);
+        return;
+      }
       const fallback = demo ? demoFallback : getAccessCode() ? askModel : null;
       const outcome = await parseText(text, today(), fallback, app.rules);
       let drafts: FormDraft[] | null = outcome.drafts;
@@ -218,10 +234,12 @@ export async function renderHome(app: App): Promise<HTMLElement> {
       if (outcome.confirm.length || !outcome.drafts.length) {
         shown = outcome.drafts.length ? outcome.drafts
           : [{ amountCents: null, type: "支出", category: null, date: today(), note: text.slice(0, 100) }];
-        drafts = await openForm({
-          title: "核对一下", drafts: shown, reasons: outcome.confirm,
-          message: outcome.message ?? (outcome.drafts.length ? undefined : "没看懂这句话里的账，可以手动补全，或点取消"),
-        });
+        drafts = await openForm(onlyNeedsCategory(outcome)
+          ? { title: shown.length > 1 ? "这几笔算哪一类？" : "这笔算哪一类？", drafts: shown, quick: true }
+          : {
+            title: "核对一下", drafts: shown, reasons: outcome.confirm,
+            message: outcome.message ?? (outcome.drafts.length ? undefined : "没看懂这句话里的账，可以手动补全，或点取消"),
+          });
         if (!drafts) return; // 取消时保留原文
         edited = JSON.stringify(drafts) !== JSON.stringify(shown);
       }
@@ -231,7 +249,8 @@ export async function renderHome(app: App): Promise<HTMLElement> {
       input.value = "";
       startedAt = 0;
       await save(app, drafts, { source: "一句话", parser: outcome.parser, rawText: text, startedAt: begin, edited }, shown, () => restore(text), place.carried);
-      document.querySelector<HTMLTextAreaElement>("#quick-input")?.focus();
+      // 电脑上可以接着打下一笔；手机上不再弹键盘，不然会盖住刚记好的提示
+      if (matchMedia("(pointer: fine)").matches) document.querySelector<HTMLTextAreaElement>("#quick-input")?.focus();
     } catch (error) {
       toast(`没有保存成功：${error instanceof Error ? error.message : "未知错误"}`);
     } finally {
@@ -258,27 +277,28 @@ export async function renderHome(app: App): Promise<HTMLElement> {
   const own = demo ? app.entries.filter(isOwn).length : 0;
 
   return h("section", {},
+    h("p", { class: "slogan" }, slogan(app)),
+    h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button, mic,
+      h("button", { type: "button", onclick: manual }, "手动记账")), micStatus),
+    answer,
     own > 0 && h("p", { class: "notice" }, `你在演示账本里记了 ${own} 笔自己的账，和示例混在一起。`,
       h("button", { type: "button", class: "link", onclick: () => app.switchMode("mine") }, "搬到我的账本")),
     !demo && keepSafeNotice(app.entries.length > 0),
     remind > 0 && h("p", { class: "notice" },
       `有 ${remind} 笔账还没备份。账单只在这台设备里，清除浏览器数据就没了。`,
       h("button", { type: "button", class: "link", onclick: () => backUp(app) }, "现在备份")),
-    h("p", { class: "slogan" }, "说一句就记好，日子越过越旺"),
-    h("div", { class: "quick" }, input, h("div", { class: "quick-actions" }, button, mic,
-      h("button", { type: "button", onclick: manual }, "手动记账")), micStatus),
-    answer,
+    missedCard(app, (day) => fill(input.value.startsWith(day) ? input.value : day + input.value)),
     dueList(app),
     frequentRow(app),
     h("div", { class: "chips examples", "aria-label": "示例" }, (demo ? DEMO_EXAMPLES : app.entries.length ? QUESTIONS : EXAMPLES).map((example) =>
-      h("button", { type: "button", onclick: () => { cancelMic(); input.value = example; unsent[mode] = example; startedAt = Date.now(); label(); input.focus(); } }, example))),
+      h("button", { type: "button", onclick: () => fill(example) }, example))),
     h("div", { class: "tiles" },
       h("div", {}, h("span", {}, "今日支出"), h("strong", {}, money(day.expense))),
       h("div", {}, h("span", {}, "本月支出"), h("strong", {}, money(month.expense))),
       h("div", {}, h("span", {}, "本月收入"), h("strong", {}, money(month.income)))),
     budgetCard(app),
     h("h2", {}, "最近记录"),
-    recent.length ? entryList(app, recent) : h("p", { class: "empty" }, "还没有账单。在上面写一句话，就能记下第一笔。"),
+    recent.length ? entryList(app, recent, app.entries) : h("p", { class: "empty" }, "还没有账单。在上面写一句话，就能记下第一笔。"),
     !demo && h("p", { class: "hint" }, getAccessCode()
       ? "账单只存在本机。规则看不懂的句子会发送给智谱大模型，请不要填写银行卡号、身份证号等信息。"
       : "账单只存在本机。目前只用本地规则解析，复杂的句子会请你手动补全。"));
