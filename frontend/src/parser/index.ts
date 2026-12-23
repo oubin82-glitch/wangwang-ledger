@@ -1,8 +1,8 @@
-import { applyMemory, type CategoryRule } from "../memory";
-import type { Draft, ParserName } from "../types";
+import { applyMemory, toKeyword, type CategoryRule } from "../memory";
+import type { Draft, ParserName, TxType } from "../types";
 import { hasAnyNumber } from "./amount";
 import { confirmReasons } from "./confirm";
-import { parseByRules } from "./rules";
+import { parseByRules, type RuleResult } from "./rules";
 
 export interface ParseOutcome {
   drafts: Draft[];
@@ -14,6 +14,7 @@ export interface ParseOutcome {
 }
 
 const CATEGORY_REASONS = ["分类不明确", "没有识别出分类", "同时像几种分类"];
+const UNCLEAR_TYPE = "分不清收入还是支出";
 
 /** 金额、日期都清楚，只差分类：这时让用户点一下图标就行，不用填整张表 */
 export const onlyNeedsCategory = ({ drafts, confirm }: ParseOutcome) =>
@@ -22,17 +23,26 @@ export const onlyNeedsCategory = ({ drafts, confirm }: ParseOutcome) =>
 /** 规则没把握时调用的下一级解析：真实模式是大模型，演示模式是预设结果 */
 export type Fallback = (text: string, today: string) => Promise<{ drafts: Draft[]; parser: ParserName }>;
 
+/** 收支分不清，或者猜的和上次选的不一样：按上次选的填好，不用每次重选，但仍要确认 */
+function applyLastType({ drafts, reasons }: RuleResult, memory: CategoryRule[], text: string): Draft[] {
+  const [draft] = drafts;
+  if (drafts.length !== 1 || draft.category) return drafts;
+  const type: TxType = draft.type === "支出" ? "收入" : "支出";
+  const unclear = reasons.includes(UNCLEAR_TYPE);
+  if (!unclear && !memory.some((rule) => rule.type === type && rule.keyword === toKeyword(draft.note))) return drafts;
+  const last = applyMemory([{ ...draft, type }], memory, text);
+  if (!last[0].category) return drafts;
+  if (!unclear) reasons.push(UNCLEAR_TYPE);
+  return last;
+}
+
 /** 混合解析的主流程：规则（加上分类记忆）→ 大模型 → 手动补全 */
 export async function parseText(
   text: string, today: string, fallback: Fallback | null, memory: CategoryRule[] = [],
 ): Promise<ParseOutcome> {
   const rules = parseByRules(text, today);
   rules.drafts = applyMemory(rules.drafts, memory, text);
-  // 分不清收支时先当支出。上次选的是收入，就按收入填好，不用每次重选
-  if (rules.drafts.length === 1 && !rules.drafts[0].category && rules.reasons.includes("分不清收入还是支出")) {
-    const income = applyMemory([{ ...rules.drafts[0], type: "收入" }], memory, text);
-    if (income[0].category) rules.drafts = income;
-  }
+  rules.drafts = applyLastType(rules, memory, text);
   // 规则只差分类时，记忆能补上，就不用再问大模型
   if (rules.drafts.length && rules.drafts.every((d) => d.category)) {
     rules.reasons = rules.reasons.filter((r) => !CATEGORY_REASONS.includes(r));

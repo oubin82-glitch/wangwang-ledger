@@ -54,16 +54,17 @@ function draftFields(draft: FormDraft, options: { counted: boolean; compact: boo
   refresh();
 
   const group = (label: string, ...content: HTMLElement[]) => h("div", { class: "field" }, h("span", {}, label), content);
-  const sums = h("div", { class: "grid" }, field("金额（元）", amount), group("收支", type.element));
   const rest = [field("备注", note), group("日期", h("div", { class: "days" }, date, h("div", {},
     ["今天", "昨天", "前天"].map((name, ago) => h("button", { type: "button", onclick: () => { date.value = addDays(today(), -ago); } }, name)))))];
-  // 缺的分类直接摆出来；已经认出来的收进“改一下”里
-  const missing = !draft.category;
-  const more = h("details", {}, h("summary", {}, missing ? "改金额、日期或备注" : "改一下"),
-    sums, !missing && group("分类", category.element), rest);
+  // 缺的分类直接摆出来；没认出是什么，收支也可能猜错，一起摆出来。已经认出来的收进“改一下”里
+  const ask = options.compact && !draft.category;
+  const sums = ask ? field("金额（元）", amount) : h("div", { class: "grid" }, field("金额（元）", amount), group("收支", type.element));
+  const more = h("details", {}, h("summary", {}, ask ? "改金额、日期或备注" : "改一下"),
+    sums, !ask && group("分类", category.element), rest);
 
   const element = h("fieldset", { class: "draft", oninput: refresh, onclick: refresh },
-    options.compact ? [summary, missing && category.element, more] : [sums, group("分类", category.element), ...rest],
+    options.compact ? [summary, ask && h("div", { class: "field" }, type.element), ask && category.element, more]
+      : [sums, group("分类", category.element), ...rest],
     options.counted && h("label", { class: "check" }, counted, "计入收支统计"),
     error);
 
@@ -133,7 +134,7 @@ export function openForm(options: FormOptions): Promise<FormDraft[] | null> {
         options.message && h("p", { class: "notice" }, options.message),
         options.reasons?.length ? h("p", { class: "reasons" }, `需要确认：${options.reasons.join("；")}`) : null,
         list,
-        options.quick && h("p", { class: "hint" }, `${forms.length > 1 ? "都选好就记上" : "点一下就记好"}，以后同样的说法会自动归类。`),
+        options.quick && h("p", { class: "hint" }, `${forms.length > 1 ? "都选好就记上" : "点一下分类就记好"}，以后同样的说法会自动归类。`),
         h("div", { class: "actions" }, remove,
           h("button", { type: "button", onclick: () => finish(null) }, "取消"),
           save)));

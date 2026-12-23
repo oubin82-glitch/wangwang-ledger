@@ -2,7 +2,7 @@ import type { Draft } from "../types";
 import { findAmounts } from "./amount";
 import { matchCategories } from "./category";
 import { extractDate } from "./date";
-import { detectType } from "./flow";
+import { detectType, incomeCategories } from "./flow";
 import { multiply, settle } from "./settle";
 
 export interface RuleResult {
@@ -109,8 +109,9 @@ export function parseByRules(text: string, today: string): RuleResult {
       const amounts = findAmounts(piece);
       const amount = amounts.length === 1 ? amounts[0] : null;
       const words = amount ? `${piece.slice(0, amount.start)} ${piece.slice(amount.end)}` : piece;
-      const found = matchCategories(words);
-      const type = detectType(words, found);
+      const matched = matchCategories(words);
+      const type = detectType(words, matched);
+      const found = type === "收入" ? incomeCategories(words, matched) : matched;
       // “工资”这一类说的是收入；“给保姆发工资”花在哪一类，让用户选
       const categories = type === "支出" ? found.filter((c) => c !== "工资") : found;
       const category = categories.length === 1 ? categories[0] : null;
