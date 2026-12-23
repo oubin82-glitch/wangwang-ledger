@@ -12,12 +12,14 @@ export function savedText(entries: Entry[], today: string): string {
   const days = [...new Set(entries.map((e) => dayName(e.date, today)))];
   const to = days.length === 1 && days[0] !== "今天" ? `到${days[0]}` : "";
   if (entries.length === 1) {
-    const [{ note, category, type, amountCents }] = entries;
+    const [{ note, category, type, amountCents, counted }] = entries;
     const name = note.length > MAX_NOTE ? `${note.slice(0, MAX_NOTE)}…` : note || category;
-    return `已记${to}：${name} ${type === "收入" ? "+" : ""}${money(amountCents)} 元${name === category ? "" : ` · ${category}`}`;
+    return `已记${to}：${name} ${type === "收入" && counted ? "+" : ""}${money(amountCents)} 元${!counted ? "，不计入收支" : name === category ? "" : ` · ${category}`}`;
   }
   const { expense, income } = totals(entries);
-  const sums = [expense && `支出 ${money(expense)} 元`, income && `收入 ${money(income)} 元`].filter(Boolean).join("，");
+  const aside = entries.filter((e) => !e.counted).length;
+  const sums = [expense && `支出 ${money(expense)} 元`, income && `收入 ${money(income)} 元`,
+    aside && `${aside === entries.length ? "都" : `其中 ${aside} 笔`}不计入收支`].filter(Boolean).join("，");
   return `已记${to} ${entries.length} 笔，${sums}${days.length > 1 ? `（${days.join("、")}）` : ""}`;
 }
 

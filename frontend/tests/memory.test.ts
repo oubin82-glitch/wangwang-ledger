@@ -45,7 +45,7 @@ describe("分类记忆", () => {
       entry({ merchant: "测试小店", category: "购物" }), entry({ merchant: "别家", category: "其他" }),
       entry({ merchant: "测试小店", category: "其他", type: "收入" }),
     ];
-    expect(similarEntries([edited, same, ...others], edited, "其他", "测试小店")).toEqual([same]);
+    expect(similarEntries([edited, same, ...others], edited, { ...edited, category: "其他" }, "测试小店")).toEqual([same]);
   });
 });
 

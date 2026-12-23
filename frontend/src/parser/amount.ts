@@ -59,20 +59,29 @@ export interface AmountMatch {
 // 数字后面跟这些字，说明它是数量、时间或编号，不是钱。
 // 括号里是例外：“午饭20晚饭30”的“晚”属于“晚饭”，不能当成“20 晚”，否则会漏记一笔
 const COUNTER =
-  "个|人(?!情)|位|杯(?!子)|瓶|碗|份(?!子)|盒(?!饭)|包(?!子|邮)|袋|件|条|双|本(?!子)|张|台(?!球)|部|支(?!付)|只|套|斤|公斤|克|升|公里|里|米(?![饭粉线])|次|趟|回(?!家)|天(?!猫|然气)|周(?!边)|" +
-  "小时|分钟|点(?!外卖|餐|心|了|菜)|号|月(?!饼)|日(?!用)|年(?!货|终)|路(?!费|边)|线|楼|层|岁|折|倍|排(?!骨)|集|节|顿|串(?!串)|根|颗|辆|把|幅|晚(?![饭餐]|上[吃喝和跟去在看打买])|%";
+  "个|人(?!情)|位|杯(?!子)|瓶|碗|份(?!子)|盒(?!饭)|包(?!子|邮)|袋|件|条|双|本(?!子)|张|台(?!球)|部|支(?!付)|只|套|斤|公斤|千克|克|升|公里|里|米(?![饭粉线])|次|趟|回(?!家)|天(?!猫|然气)|周(?!边)|" +
+  "小时|分钟|点(?!外卖|餐|心|了|菜)|号|月(?!饼)|日(?!用)|年(?!货|终)|路(?!费|边)|线|楼|层|岁|折|倍|排(?!骨)|集|节|顿|串(?!串)|根|颗|辆|把|幅|股(?![票份市东权])|晚(?![饭餐]|上[吃喝和跟去在看打买])|%";
 
 const ARABIC = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
-// “八点五元”是 8.5 元；后面没有钱的单位就是钟点
+/** “1 万”中间可以有空格；“20 千层饼”“30 万宝路”不是 */
+const SCALED = "[千百]?万|[千百kKwW]|\\s+(?:[kKwW](?![A-Za-z])|[千百]?万(?![能年圣达科宝里家象用事人豪代福寿州国])|千(?![层张岛克米瓦卡里纸叶页斤禾金])|百(?![香货合事度果里天日搭洁岁家叶威草利世褶]))";
+/** “2万5”是 25000，“3千2百”是 3200。“1万 5号发”不是 */
+const PART = `\\s*(?<part>\\d)(?:\\s*(?<partScale>[千百])|(?![\\d.万千百]|\\s*(?:${COUNTER}|[块元圆毛角])))`;
+/** “八点五元”是 8.5 元；后面没有钱的单位就是钟点 */
 const CHINESE = "[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二两三四五六七八九]{1,2}(?=\\s*[块元]))?";
 
 const AMOUNT_RE = new RegExp(
-  String.raw`(?<sign>[¥￥]\s*)?(?:(?<arabic>${ARABIC})(?<scale>[万千百kKwW])?|(?<chinese>${CHINESE}))` +
+  String.raw`(?<sign>[¥￥]\s*)?(?:(?<arabic>${ARABIC})(?:(?<scale>${SCALED})(?:${PART})?)?|(?<chinese>${CHINESE}))` +
     String.raw`\s*(?:(?<jiao>毛|角)钱?|(?<yuan>块钱|块|元|圆|RMB|rmb)(?:(?<tail>\d{1,2}|[一二两三四五六七八九半])(?:毛|角)?(?!\d|\s*(?:${COUNTER})))?)?`,
   "g",
 );
 
-const SCALE: Record<string, number> = { 万: 10000, w: 10000, W: 10000, 千: 1000, k: 1000, K: 1000, 百: 100 };
+const SCALE: Record<string, number> = { 千万: 1e7, 百万: 1e6, 万: 10000, w: 10000, W: 10000, 千: 1000, k: 1000, K: 1000, 百: 100 };
+
+function scaled(base: number, { scale, part, partScale }: Record<string, string | undefined>): number {
+  const unit = scale ? SCALE[scale.trim()] : 1;
+  return base * unit + (part ? Number(part) * (partScale ? SCALE[partScale] : unit / 10) : 0);
+}
 
 function tailToYuan(tail: string | undefined): number {
   if (!tail) return 0;
@@ -107,7 +116,7 @@ export function findAmounts(text: string): AmountMatch[] {
     }
 
     const base = g.arabic
-      ? Number(g.arabic.replaceAll(",", "")) * (g.scale ? SCALE[g.scale] : 1)
+      ? scaled(Number(g.arabic.replaceAll(",", "")), g)
       : chineseDecimal(g.chinese);
     if (base === null || !Number.isFinite(base)) continue;
 

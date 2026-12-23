@@ -61,6 +61,7 @@ export async function renderDashboard(app: App): Promise<HTMLElement> {
     const range = state.preset === "自定义" ? state.custom : presetRange(state.preset, today(), app.entries);
     const list = inRange(app.entries, range);
     const sum = totals(list);
+    const aside = app.entries.filter((e) => !e.counted && e.date >= range.from && e.date <= range.to).length;
     const categories = byCategory(list, state.type);
     const points = trend(app.entries, range, state.unit);
     const set = (change: Partial<typeof state>) => { Object.assign(state, change); draw(); };
@@ -83,6 +84,7 @@ export async function renderDashboard(app: App): Promise<HTMLElement> {
         h("div", {}, h("span", {}, "支出"), h("strong", {}, money(sum.expense))),
         h("div", {}, h("span", {}, "收入"), h("strong", {}, money(sum.income))),
         h("div", {}, h("span", {}, "结余"), h("strong", {}, money(sum.balance)))),
+      aside ? h("p", { class: "hint" }, `另有 ${aside} 笔不计入收支，没算在内`) : "",
       choice("收支类型", ["支出", "收入"] as const, state.type, { pick: (type) => set({ type }) }).element,
       insightCard(app, buildInsights(app.entries, state.preset, range, state.type, today()), open) ?? "",
       ...(categories.length ? [

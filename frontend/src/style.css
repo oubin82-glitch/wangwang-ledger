@@ -128,6 +128,7 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(
 .note small { display: block; color: var(--muted); font-size: .8rem; }
 .amount { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
 .amount.income { color: var(--warm); }
+.amount.aside { color: var(--muted); }
 
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .filters input, .filters select { flex: 1 1 130px; width: auto; }

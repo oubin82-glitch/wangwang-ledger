@@ -4,6 +4,7 @@ import { matchCategories } from "./category";
 import { extractDate } from "./date";
 import { detectType, incomeCategories } from "./flow";
 import { multiply, settle } from "./settle";
+import { BILL_MONTH, moved, withoutMoves } from "./transfer";
 
 export interface RuleResult {
   drafts: Draft[];
@@ -85,7 +86,6 @@ export function parseByRules(text: string, today: string): RuleResult {
   const reasons = new Set<string>();
   const drafts: Draft[] = [];
 
-  if (COMPLEX.test(text)) reasons.add("包含均摊、退款等复杂说法");
   if (/AA/i.test(text) && PEOPLE.test(text)) reasons.add("AA 且提到人数，可能需要做除法");
 
   if (CLOCK_OR_MONEY.test(text)) reasons.add("分不清是几点还是几块几");
@@ -101,7 +101,7 @@ export function parseByRules(text: string, today: string): RuleResult {
 
   let carriedDate: string | null = null; // “昨天早餐 8 块，打车 25”两笔都算昨天
   for (const part of parts) {
-    const { date, uncertain, rest } = extractDate(part, today);
+    const { date, uncertain, rest } = extractDate(part.replace(BILL_MONTH, ""), today);
     if (uncertain) reasons.add("日期不明确");
     carriedDate = date ?? carriedDate;
 
@@ -110,6 +110,17 @@ export function parseByRules(text: string, today: string): RuleResult {
       const amount = amounts.length === 1 ? amounts[0] : null;
       const words = amount ? `${piece.slice(0, amount.start)} ${piece.slice(amount.end)}` : piece;
       const matched = matchCategories(words);
+      const note = cleanNote(words);
+      const move = amount ? moved(piece.slice(0, amount.start), piece.slice(amount.end)) : moved(piece);
+      if (move) {
+        if (!amount) reasons.add("没找到金额");
+        drafts.push({
+          amountCents: amount?.cents ?? null, type: move, category: "其他", date: carriedDate ?? today,
+          note: note.replace(/^([存取提])了?\s*(钱|现金)?$/, (_, verb, what = "钱") => verb + what), counted: false,
+        });
+        continue;
+      }
+
       const type = detectType(words, matched);
       const found = type === "收入" ? incomeCategories(words, matched) : matched;
       // “工资”这一类说的是收入；“给保姆发工资”花在哪一类，让用户选
@@ -128,11 +139,12 @@ export function parseByRules(text: string, today: string): RuleResult {
         type: type ?? "支出",
         category,
         date: carriedDate ?? today,
-        note: cleanNote(words),
+        note,
       });
     }
   }
 
+  if (COMPLEX.test(withoutMoves(text, drafts))) reasons.add("包含均摊、退款等复杂说法");
   if (!drafts.length) reasons.add("看起来不是一笔账");
   return { drafts, confident: reasons.size === 0, reasons: [...reasons] };
 }

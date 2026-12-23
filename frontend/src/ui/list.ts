@@ -1,8 +1,9 @@
 import { memoryText, similarEntries } from "../memory";
 import { dayTitle } from "../parser/date";
+import { isMove } from "../parser/transfer";
 import { PRESETS, presetRange, totals, type Preset } from "../stats/summary";
 import { CATEGORIES, type Entry } from "../types";
-import { remember, today, type App } from "./app";
+import { changeText, remember, today, type App } from "./app";
 import { h, money, select, toast } from "./dom";
 import { openForm } from "./form";
 import { categoryIcon } from "./icons";
@@ -24,18 +25,23 @@ export async function editEntry(app: App, entry: Entry): Promise<void> {
   if (!changed && next.counted === entry.counted) return;
   const saved = { ...entry, ...next, edited: entry.edited || changed, updatedAt: Date.now() } as Entry;
   await app.ledger.put([saved]);
-  const keyword = saved.category === entry.category ? null
-    : await remember(app, memoryText(saved), saved.type, saved.category);
+  // “午饭”偶尔不计入，不代表以后都不计入；只有存钱、还信用卡这类才记住
+  const change = {
+    ...(saved.category !== entry.category && { category: saved.category }),
+    ...(saved.counted !== entry.counted && isMove(saved.note) && { counted: saved.counted }),
+  };
+  const keyword = Object.keys(change).length
+    ? await remember(app, memoryText(saved), saved.type, saved.category, change.counted) : null;
   await app.reload();
   if (!keyword) { toast("已保存"); return; }
 
-  const message = `已保存。以后“${keyword}”记为${saved.category}`;
-  const others = similarEntries(app.entries, saved, entry.category, keyword);
+  const message = `已保存。以后“${keyword}”${changeText(change)}`;
+  const others = similarEntries(app.entries, saved, entry, keyword).filter((e) => change.counted === undefined || isMove(e.note));
   if (!others.length) { toast(message); return; }
   toast(message, {
     label: `另外 ${others.length} 笔也改`,
     run: async () => {
-      await app.ledger.put(others.map((e) => ({ ...e, category: saved.category, edited: true, updatedAt: Date.now() })));
+      await app.ledger.put(others.map((e) => ({ ...e, ...change, edited: true, updatedAt: Date.now() })));
       await app.reload();
       toast(`又改了 ${others.length} 笔`, { label: "撤销", run: async () => { await app.ledger.put(others); await app.reload(); } });
     },
@@ -112,8 +118,9 @@ export function entryList(app: App, entries: Entry[], all = entries): HTMLElemen
     h("ul", {}, items.map((e) => h("li", {}, h("button", { type: "button", ...pressHandlers(() => void editEntry(app, e), () => openMenu(app, e)) },
       categoryIcon(e.category),
       h("span", { class: "note" }, e.note || e.category, h("small", {}, e.category, !e.counted && " · 不计入收支")),
-      h("span", { class: e.type === "收入" ? "amount income" : "amount" },
-        `${e.type === "收入" ? "+" : "−"}${money(e.amountCents)}`))))))));
+      // 不计入收支的，钱没变多也没变少，不写正负号
+      h("span", { class: !e.counted ? "amount aside" : e.type === "收入" ? "amount income" : "amount" },
+        `${!e.counted ? "" : e.type === "收入" ? "+" : "−"}${money(e.amountCents)}`))))))));
 }
 
 const NO_FILTER = {

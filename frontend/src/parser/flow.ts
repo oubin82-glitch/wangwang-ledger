@@ -25,8 +25,8 @@ const SELL = new RegExp([
 /** “相机出了 900”“票转出去了 180”，多半是转手卖了，但不敢肯定。“衣服我出了 50”是付了钱 */
 const RESOLD = new RegExp(`(?<![付拿转借支花掏取多超我咱他她们人各都]|${PERSON})出[了掉]了?\\s*$`);
 const PASSED_ON = /转(?:掉|出去)了?\s*$/;
-/** “卖菜阿姨”“路边卖烤红薯的”“学长卖给我的”，是我在买 */
-const SELLER = new RegExp(`买|卖[^\\s了掉给我]{1,4}(?:的(?!钱)|阿姨|大[妈爷叔姐哥]|老板|小哥|师傅|那|摊|店)|卖给了?${SELF}`);
+/** “卖菜阿姨”“路边卖烤红薯的”“学长卖给我的”，是我在买；“卖鞋运费”也是我出钱 */
+const SELLER = new RegExp(`买|卖[^\\s了掉给我]{1,4}(?:的(?!钱)|阿姨|大[妈爷叔姐哥]|老板|小哥|师傅|那|摊|店)|卖给了?${SELF}|费\\s*$`);
 /** “卖菜 50”多半是“买菜”打错了，先问；“卖鸡蛋的钱”“摆摊卖水果”不会错 */
 const isTypo = (text: string, categories: Category[]) => categories.includes("餐饮") && !/的钱|收入|[摆出]摊/.test(text);
 const isSale = (text: string) => SELL.test(text) && !SELLER.test(text);
@@ -60,7 +60,7 @@ function payBack(text: string): TxType | null | undefined {
   if (!verb || !alone) return undefined;
   if (NOT_BACK.test(text)) return "支出";
   if (BACK_TO_ME.test(text)) return "收入";
-  if (BACK_TO_OTHER.test(text) || LOAN.test(text) || (alone === "支出" && /股票|基金|理财|生意|利息|^\s*[把欠]/.test(text))) return "支出";
+  if (BACK_TO_OTHER.test(text) || (alone === "支出" && (LOAN.test(text) || /股票|炒股|基金|理财|生意|利息|^\s*[把欠]/.test(text)))) return "支出";
   if (/[帮替]/.test(text)) return null;
   const giver = who(text.slice(0, text.search(verb)));
   if (giver === "别人") return "收入"; // “朋友还了”“保险赔了”“房东退押金”
@@ -72,6 +72,9 @@ const GIVEN = /(?:[给转打汇寄塞]|(?<![沙理头假批美染烫])发)来?[�
 const GIVEN_FEE = /(?:[给转发]|打(?!的车))了?的(?=[^\s给的了]{0,5}[钱费金款]\s*$)/;
 /** “老公给我买菜钱 200”是收，“老公给我交话费 50”是他付了 */
 const GIVES_ME_FEE = new RegExp(`[给发转打塞]了?给?${SELF}们?(?![的交付充缴出垫还报])[^\\s]{1,5}[钱费款]\\s*$`);
+
+/** “我妈转到我卡里”“公司打卡上了”“给我卡里转了”。自己转给自己的见 transfer.ts */
+const INTO_MY_CARD = /[转打汇存][账款]?(?:[到进](?:我们?的?)?(?:(?:银行|工资)?卡|账户)?|我们?的?(?:(?:银行|工资)?卡|账户)|卡(?=[里上]))[里上]?了?\s*$|(?:往我们?的?(?:(?:银行|工资)?卡)?|给我们?的?(?:银行|工资)?卡)[里上]?[转打汇存]了?\s*$/;
 
 const INCOME = new RegExp([
   "(?<![买卖带做])[给发转打塞付汇]了?给?我们?[了的]?\\s*$", // “室友转我了 60”。“耳机同学卖给我 80”是我在买
@@ -107,6 +110,14 @@ export function detectType(rawText: string, categories: Category[]): TxType | nu
   const back = payBack(text);
   if (back !== undefined) return back;
 
+  const card = text.search(INTO_MY_CARD);
+  if (card >= 0) {
+    const from = text.slice(0, card).replace(/给我们?$/, "");
+    const giver = who(from);
+    if (giver === "别人" || giver === "没说") return "收入";
+    if (giver === "认不出" && !/[给帮替]/.test(from)) return null; // “张伟转到我卡里”先问
+  }
+
   const given = text.match(categories.length ? GIVEN_FEE : GIVEN);
   if (given) return direction(`${text.slice(0, given.index)}${given[0]}◆`, { usual: "支出" }) ?? (given[0].includes("的") ? null : "支出");
 
@@ -116,7 +127,7 @@ export function detectType(rawText: string, categories: Category[]): TxType | nu
   if (PASSED_ON.test(text) || (categories.includes("购物") && RESOLD.test(text))) return null;
   const income = text.match(INCOME);
   if (!income || /罚|逾期|亏|税\s*$/.test(text)) return "支出"; // “利息税”
-  if (/利息/.test(text) && (LOAN.test(text) || PAID.test(text))) return "支出";
+  if (/利息/.test(text) && (LOAN.test(text) || PAID.test(text) || /还/.test(text))) return "支出";
   if (MAYBE.test(text) || spendsAfter(income[0], text.slice(income.index! + income[0].length))) return null;
 
   const at = text.search(/收(?![到入回])/);

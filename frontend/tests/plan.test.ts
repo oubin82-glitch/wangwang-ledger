@@ -91,6 +91,10 @@ describe("常用账单", () => {
     ];
     expect(frequentBills(list, TODAY)).toEqual([]);
   });
+  it("每周存一次钱也算常用，虽然不计入收支", () => {
+    const list = ["2026-12-04", "2026-12-11", "2026-12-18"].map((date) => entry({ note: "存钱", category: "其他", amountCents: 10000, date, counted: false }));
+    expect(frequentBills(list, TODAY)).toEqual([{ note: "存钱", category: "其他", type: "支出", amountCents: 10000 }]);
+  });
 });
 
 describe("备份与演示数据", () => {

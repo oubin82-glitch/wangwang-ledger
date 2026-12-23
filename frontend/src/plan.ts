@@ -1,5 +1,6 @@
 /** 预算、固定支出提醒、常用账单。都是纯计算，不碰界面和数据库。 */
 import { addDays, daysBetween } from "./parser/date";
+import { isMove } from "./parser/transfer";
 import { byCategory, inRange, presetRange, totals } from "./stats/summary";
 import { isCategory, type Category, type Entry, type TxType } from "./types";
 
@@ -115,13 +116,13 @@ const MIN_TIMES = 3;
 
 /**
  * 近 30 天自己记过至少 3 次的账，金额取最常见的那个（一样多就取最近的）。
- * 导入的不算：下次导入还会有，一键记会重复。
+ * 导入的不算：下次导入还会有，一键记会重复。存钱、还信用卡本来就不计入收支，也算常用。
  */
 export function frequentBills(entries: Entry[], today: string, limit = 4): Frequent[] {
   const from = addDays(today, -(RECENT_DAYS - 1));
   const groups = new Map<string, Entry[]>();
   for (const e of entries) {
-    if (e.source === "导入" || !e.counted || !e.note || e.date < from || e.date > today) continue;
+    if (e.source === "导入" || !(e.counted || isMove(e.note)) || !e.note || e.date < from || e.date > today) continue;
     const key = JSON.stringify([e.note, e.category, e.type]);
     groups.set(key, [...(groups.get(key) ?? []), e]);
   }

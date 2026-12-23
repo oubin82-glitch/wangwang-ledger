@@ -10,10 +10,10 @@ import { noSpendDay } from "../stats/habit";
 import { inRange, presetRange, totals } from "../stats/summary";
 import type { Draft, Entry, ParserName, Source } from "../types";
 import { answerCard } from "./answer";
-import { remember, today, type App } from "./app";
+import { changeText, remember, today, type App } from "./app";
 import { backUp } from "./backup";
 import { h, money, toast } from "./dom";
-import { openForm, type FormDraft } from "./form";
+import { openForm } from "./form";
 import { markNoSpend, missedCard, slogan } from "./habit";
 import { lineIcon } from "./icons";
 import { entryList } from "./list";
@@ -51,24 +51,28 @@ async function chooseLedger(app: App): Promise<{ carried: number } | false> {
 interface SaveInfo { source: Source; parser: ParserName; rawText?: string; startedAt: number; edited: boolean }
 
 /** 用户在确认卡片里改了或补了分类，就记下来 */
-async function learnFrom(app: App, shown: Draft[], saved: FormDraft[]): Promise<string[]> {
+async function learnFrom(app: App, shown: Draft[], saved: Draft[]): Promise<string[]> {
   if (shown.length !== saved.length) return []; // 删掉了其中一笔，对不上号就不猜
   const learned: string[] = [];
   for (const [i, d] of saved.entries()) {
-    if (d.category === shown[i].category) continue;
-    const keyword = await remember(app, d.note, d.type, d.category!);
-    if (keyword) learned.push(`“${keyword}”记为${d.category}`);
+    const change = {
+      ...(d.category !== shown[i].category && { category: d.category! }),
+      ...(d.counted !== shown[i].counted && shown[i].counted !== undefined && { counted: d.counted }),
+    };
+    if (!Object.keys(change).length) continue;
+    const keyword = await remember(app, d.note, d.type, d.category!, change.counted);
+    if (keyword) learned.push(`“${keyword}”${changeText(change)}`);
   }
   return learned;
 }
 
 async function save(
-  app: App, drafts: FormDraft[], info: SaveInfo, shown: Draft[] = drafts, onUndo?: () => void, carried = 0,
+  app: App, drafts: Draft[], info: SaveInfo, shown: Draft[] = drafts, onUndo?: () => void, carried = 0,
 ): Promise<void> {
   const now = Date.now();
   const entries: Entry[] = drafts.map((d, i) => ({
     id: crypto.randomUUID(), amountCents: d.amountCents!, type: d.type, category: d.category!, date: d.date,
-    note: d.note, source: info.source, parser: info.parser, rawText: info.rawText, counted: true,
+    note: d.note, source: info.source, parser: info.parser, rawText: info.rawText, counted: d.counted ?? true,
     inputMs: now - info.startedAt, edited: info.edited, createdAt: now + i, updatedAt: now,
   }));
   const rulesBefore = app.rules;
@@ -227,7 +231,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
       }
       const fallback = demo ? demoFallback : getAccessCode() ? askModel : null;
       const outcome = await parseText(text, today(), fallback, app.rules);
-      let drafts: FormDraft[] | null = outcome.drafts;
+      let drafts: Draft[] | null = outcome.drafts;
       let edited = false;
       let shown: Draft[] = outcome.drafts;
 
@@ -265,7 +269,7 @@ export async function renderHome(app: App): Promise<HTMLElement> {
     if (!place) return;
     const begin = Date.now();
     const drafts = await openForm({
-      title: "手动记账", drafts: [{ amountCents: null, type: "支出", category: null, date: today(), note: "" }],
+      title: "手动记账", counted: true, drafts: [{ amountCents: null, type: "支出", category: null, date: today(), note: "" }],
     });
     if (drafts) await save(app, drafts, { source: "手动", parser: "无", startedAt: begin, edited: false }, drafts, undefined, place.carried);
   }

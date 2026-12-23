@@ -3,6 +3,7 @@ import { toKeyword } from "../memory";
 import { chineseToNumber, findAmounts } from "../parser/amount";
 import { matchCategories } from "../parser/category";
 import { extractDate } from "../parser/date";
+import { moved } from "../parser/transfer";
 import type { Category, Entry, TxType } from "../types";
 
 export type Metric = "最近一次" | "合计" | "笔数" | "日均" | "最大一笔" | "明细" | "分类排行" | "结余";
@@ -23,6 +24,8 @@ export interface Query {
   /** “超过 100”不含 100，“100 以上”含 100 */
   minExclusive: boolean;
   maxExclusive: boolean;
+  /** 问的是存钱、还信用卡这类不计入收支的账 */
+  aside?: boolean;
 }
 
 export const EMPTY_QUERY: Query = {
@@ -75,6 +78,18 @@ const METRICS: [RegExp, Metric][] = [
 /** 句子两头没有含义的字，去掉后剩下的才是要查的内容 */
 const FILLER_HEAD = /^(?:钱|帮我|给我|请|查一下|查询|查查|查下|统计|看看|我|一共|总共|总计|合计|共|在|的|了|是|有|都|里|账单|消费)+/;
 const FILLER_TAIL = /(?:一共|总共|总计|合计|多少|是|什么|钱|了|的|有|在|里|上|共|都|呢|吗|啊|账单|方面|类|得|平均|元|块|笔)+$/;
+
+/** “还信用卡”“信用卡还款”是一回事，按这几个词找 */
+const MOVE_CORE = /信用卡|花呗|白条|分付|月付|理财|基金|股票|炒股|国债|债券|余额宝|零钱通|提现|[存攒取]/;
+
+/** “信用卡还了多少”“取了多少钱”“今年买了多少基金”。账本里真有这样的账才算，不然“存了多少”问的是结余 */
+function askedMove(rest: string, entries: Entry[]): Partial<Query> | null {
+  const asked = rest.replace(/多少|几?[次笔]|上一?|是?什么时候|一共|总共|最[多大高]的?|[几一的是呢吗\s]/g, "");
+  const type = moved(asked);
+  const keyword = asked.match(MOVE_CORE)?.[0];
+  if (!type || !keyword || !entries.some((e) => !e.counted && e.type === type && matchesKeyword(e, keyword))) return null;
+  return { type, keyword, aside: true };
+}
 
 const toNumber = (text: string) => (/^\d+$/.test(text) ? Number(text) : chineseToNumber(text) ?? 0);
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -148,6 +163,8 @@ export function parseQueryByRules(text: string, today: string, entries: Entry[])
   }
   if (periods > 1 || query.days === 0) confident = false;
 
+  const move = askedMove(rest, entries);
+
   // 要算什么
   const metrics = METRICS.filter(([pattern]) => take(pattern));
   if (metrics[0]?.[1] === "最近一次") {
@@ -156,6 +173,7 @@ export function parseQueryByRules(text: string, today: string, entries: Entry[])
   }
   if (metrics.length) query.metric = metrics[0][1];
   if (metrics.length > 1) confident = false;
+  if (move) return { query: { ...query, ...move, metric: query.metric === "结余" ? "合计" : query.metric }, confident };
 
   // 收入还是支出
   const income = take(/收入|进账|入账|赚了?|挣了?/);

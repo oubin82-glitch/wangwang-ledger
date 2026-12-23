@@ -3,6 +3,7 @@ import type { Draft, ParserName, TxType } from "../types";
 import { hasAnyNumber } from "./amount";
 import { confirmReasons } from "./confirm";
 import { parseByRules, type RuleResult } from "./rules";
+import { isMove } from "./transfer";
 
 export interface ParseOutcome {
   drafts: Draft[];
@@ -36,6 +37,9 @@ function applyLastType({ drafts, reasons }: RuleResult, memory: CategoryRule[], 
   return last;
 }
 
+/** 大模型不知道存钱、还信用卡这类不计入收支，用本地规则补上 */
+const markMoves = (drafts: Draft[]) => drafts.map((d) => (isMove(d.note) ? { ...d, counted: false } : d));
+
 /** 混合解析的主流程：规则（加上分类记忆）→ 大模型 → 手动补全 */
 export async function parseText(
   text: string, today: string, fallback: Fallback | null, memory: CategoryRule[] = [],
@@ -59,7 +63,7 @@ export async function parseText(
   if (fallback) {
     try {
       const result = await fallback(text, today);
-      return finish(applyMemory(result.drafts, memory, text), result.parser);
+      return finish(applyMemory(markMoves(result.drafts), memory, text), result.parser);
     } catch (error) {
       message = `${error instanceof Error ? error.message : "解析失败"}，请核对后手动保存`;
     }

@@ -27,7 +27,7 @@ export async function renderSettings(app: App): Promise<HTMLElement> {
       : "还没有记住任何分类。改一次某笔账的分类，以后相同的说法或商户就会自动用新分类。"),
     app.rules.length ? h("ul", { class: "rules" }, app.rules.map((rule) => h("li", {},
       h("span", { class: "note" }, rule.keyword, rule.type === "收入" && h("small", {}, "收入")),
-      h("span", { class: "tag" }, rule.category),
+      h("span", { class: "tag" }, rule.counted ? `${rule.category}，计入收支` : rule.category),
       h("button", { type: "button", class: "link", "aria-label": `删除“${rule.keyword}”的分类记忆`, onclick: async () => {
         const before = app.rules;
         await app.ledger.setRules(forget(before, rule));

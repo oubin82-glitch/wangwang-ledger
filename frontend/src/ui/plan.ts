@@ -3,7 +3,7 @@ import {
   budgetStatus, dueBills, frequentBills, handledBefore, type Budget, type BudgetLine, type DueBill, type FixedBill,
 } from "../plan";
 import { CATEGORIES, type Category, type Entry } from "../types";
-import { today, type App } from "./app";
+import { countsIn, today, type App } from "./app";
 import { field, h, money, select, toast } from "./dom";
 import { parseAmountInput } from "./form";
 import { categoryIcon } from "./icons";
@@ -13,10 +13,10 @@ const SPEND_CATEGORIES = CATEGORIES.filter((c) => c !== "工资");
 const short = (cents: number) => String(cents / 100);
 
 type NewEntry = Pick<Entry, "amountCents" | "type" | "category" | "date" | "note">;
-const toEntry = (bill: NewEntry, id: string = crypto.randomUUID()): Entry => {
+const toEntry = (bill: NewEntry, counted = true, id: string = crypto.randomUUID()): Entry => {
   const now = Date.now();
   const { amountCents, type, category, date, note } = bill;
-  return { id, amountCents, type, category, date, note, source: "手动", parser: "无", counted: true, edited: false, createdAt: now, updatedAt: now };
+  return { id, amountCents, type, category, date, note, source: "手动", parser: "无", counted, edited: false, createdAt: now, updatedAt: now };
 };
 
 async function saveFixed(app: App, fixed: FixedBill[]): Promise<void> {
@@ -31,7 +31,7 @@ function dueCard(app: App, { bill, date, maybeRecorded }: DueBill): HTMLElement 
   const handle = async (record: boolean) => {
     const before = app.fixed;
     // 编号固定，连点两下或恢复备份都不会记成两笔
-    const entry = toEntry({ ...bill, type: "支出", date }, `fixed-${bill.id}-${month}`);
+    const entry = toEntry({ ...bill, type: "支出", date }, countsIn(app, bill.note, "支出"), `fixed-${bill.id}-${month}`);
     if (record) await app.ledger.put([entry]);
     await saveFixed(app, before.map((f) => (f.id === bill.id ? { ...f, handled: month } : f)));
     const undo = async () => {
@@ -59,14 +59,17 @@ export function frequentRow(app: App): HTMLElement | null {
   let saving = false;
   return h("div", { class: "frequent", role: "group", "aria-label": "常用账单，点一下直接记到今天" },
     h("p", { class: "hint" }, "常用，点一下直接记到今天"),
-    h("div", { class: "chips" }, bills.map((bill) => h("button", { type: "button", onclick: async () => {
-      if (saving) return;
-      saving = true;
-      const entry = toEntry({ ...bill, date: today() });
-      await app.ledger.put([entry]);
-      await app.reload();
-      savedToast(app, [entry], "", async () => { await app.ledger.remove([entry.id]); await app.reload(); });
-    } }, categoryIcon(bill.category), `${bill.note} ${bill.type === "收入" ? "+" : ""}${short(bill.amountCents)}`))));
+    h("div", { class: "chips" }, bills.map((bill) => {
+      const counted = countsIn(app, bill.note, bill.type);
+      return h("button", { type: "button", onclick: async () => {
+        if (saving) return;
+        saving = true;
+        const entry = toEntry({ ...bill, date: today() }, counted);
+        await app.ledger.put([entry]);
+        await app.reload();
+        savedToast(app, [entry], "", async () => { await app.ledger.remove([entry.id]); await app.reload(); });
+      } }, categoryIcon(bill.category), `${bill.note} ${bill.type === "收入" && counted ? "+" : ""}${short(bill.amountCents)}`);
+    })));
 }
 
 const leftText = ({ left }: BudgetLine) => (left >= 0 ? `还剩 ${money(left)}` : `超出 ${money(-left)}`);

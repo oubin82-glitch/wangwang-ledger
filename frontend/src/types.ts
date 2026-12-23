@@ -15,6 +15,8 @@ export interface Draft {
   category: Category | null;
   date: string; // YYYY-MM-DD
   note: string;
+  /** 存钱、还信用卡这类只是换个地方放的，为 false；没写就是计入收支 */
+  counted?: boolean;
 }
 
 /** 已入库的一笔账 */
